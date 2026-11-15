@@ -26,7 +26,7 @@ class EventBlock:
     append_list:ClassVar[bool] = False
 
     abstract: ClassVar[bool] = True
-    _context_event: ClassVar[type[ContextDict]] # Add a class Check!
+    _context_event: ClassVar[type[ContextDict]] # TODO: Add a class Check!
 
     def __post_init__(self):
         if self.kwargs:
