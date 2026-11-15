@@ -1,0 +1,62 @@
+site_name: wide-events
+site_description: Wide events (canonical log lines) for any Python program.
+repo_url: https://github.com/moonlitmarigold/wide-events
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      toggle: {icon: material/weather-sunny, name: Light mode}
+
+exclude_docs: |
+  prototypes/
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_source: false
+            show_root_heading: true
+            members_order: source
+            merge_init_into_class: true
+
+nav:
+  - Home: index.md
+  - Guide:
+      - Getting started: guide/getting-started.md
+      - Settings: guide/settings.md
+  - API reference:
+      - Settings & recorder: api/settings.md
+      - Context: api/context.md
+      - Event: api/event.md
+      - Collectors: api/collectors.md
+      - Results: api/results.md
+      - Checks: api/checks.md
+  - Design:
+      - Design: DESIGN.md
+      - Decisions: DECISIONS.md
