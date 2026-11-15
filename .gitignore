@@ -11,3 +11,7 @@ wheels/
 
 # IDE
 .idea/
+
+# Build output and runtime logs
+site/
+logs/
