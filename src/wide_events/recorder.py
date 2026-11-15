@@ -1,12 +1,48 @@
 from functools import wraps
 import logging
-from typing import Callable
+from typing import Callable, Any
+from dataclasses import dataclass
 
-from .context import BaseContext, ContextCollection
+from .context import BaseContext, ContextCollection, ContextDict
 from .event import CollectorState, ContextNames, FuncCallContext, FuncCallState, LogContext
 from .settings import LoggerNames, Settings
+from .results import BaseMultiResult
+from .event import SubResult
 
-def record_event(_list_ctx:list[BaseContext], _pm:Callable, context_name:str, logger):
+@dataclass(frozen=True)
+class BaseHandler:
+
+    def handle(self, context_name, _not_init, name, context_result, event_context):
+        ...
+
+@dataclass(frozen=True)
+class LoggingHandler(BaseHandler):
+
+    logger:Any
+
+    def handle(self, context_name, _not_init, name, context_result, event_context):
+        if context_name in _not_init:
+            # the fields travel as `record.event`, which the `json` formatter of DEFAULT_LOGGING puts into the line
+            self.logger.info(name, extra={"event": context_result})
+        else:
+            event_context.update({name: context_result})
+        return None
+
+@dataclass(frozen=True)
+class ResultHandler(BaseHandler):
+
+    cls:BaseMultiResult
+
+    def handle(self, context_name, _not_init, name, context_result, event_context):
+        if context_name in _not_init:
+            # the fields travel as `record.event`, which the `json` formatter of DEFAULT_LOGGING puts into the line
+            return self.cls.count(**event_context)
+        else:
+            SubResult.set(event_context)
+            return None
+
+
+def record_event(_list_ctx:list[BaseContext], _pm:Callable, context_name:str, result_handler:BaseHandler):
     """A `log_event`-style decorator that opens `_list_ctx` per call, runs the hooks of the plugin manager `_pm()`
     returns, and emits the drop's `context_name` entry on `logger` (or merges it into the outer context of that
     name).
@@ -35,7 +71,6 @@ def record_event(_list_ctx:list[BaseContext], _pm:Callable, context_name:str, lo
             try:
                 result = func(*args, **kwargs)
                 pm.hook.on_finish(name=name, func=func, args=args, kwargs=kwargs, result=result)
-                return result
             except Exception as e:
                 pm.hook.on_exception(name=name, func=func, args=args, kwargs=kwargs, exception=e)
                 raise e
@@ -43,24 +78,34 @@ def record_event(_list_ctx:list[BaseContext], _pm:Callable, context_name:str, lo
                 _drop = ctx.drop()
                 context_result = _drop.get(context_name)
 
-                if context_name in _not_init:
-                    # the fields travel as `record.event`, which the `json` formatter of DEFAULT_LOGGING puts into the line
-                    logger.info(name, extra={"event": context_result})
-                else:
-                    event_context.update({name:context_result})
+            _handler = result_handler.handle(context_name, _not_init, name, context_result, event_context)
+            return result if not _handler else (result, _handler)
 
         return wrapper
     return log_event
 
 # a lambda, so each call reads the settings active then, not the ones at import
 log_event = record_event([LogContext, CollectorState], lambda: Settings.active().plugin_manager,
-                         ContextNames.log_context, logging.getLogger(LoggerNames.EVENT_LOGGER))
+                         ContextNames.log_context, LoggingHandler(logging.getLogger(LoggerNames.EVENT_LOGGER)))
 
 # its own contexts, so a function call records apart from any `log_event` around it
 record_function_call = record_event([FuncCallContext, FuncCallState],
                                     lambda: Settings.active().func_call_plugin_manager,
-                                    ContextNames.func_call_context, logging.getLogger(LoggerNames.FUNC_CALL_LOGGER))
+                                    ContextNames.func_call_context, LoggingHandler(logging.getLogger(LoggerNames.FUNC_CALL_LOGGER)))
 # TODO: Combination of FuncCall and LogEvent, that appends the funccall to the Main Event
+
+class ResultRecorder:
+
+    def with_exec(self):
+        ...
+
+    def with_record_checks(self):
+        ...
+
+    @classmethod
+    def record_result(cls):
+        ...
+
 
 def record_result():
     # TODO: Implement the record of results
