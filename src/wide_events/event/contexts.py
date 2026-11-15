@@ -10,6 +10,7 @@ class ContextNames(StrEnum):
 
     log_context = auto()
     func_call_context = auto()
+    result_context = auto()
 
 
 LogContext = ContextDict.new(ContextNames.log_context)
@@ -21,6 +22,8 @@ CollectorState = ContextDict.new("collector_state")
 FuncCallContext = ContextDict.new(ContextNames.func_call_context)
 FuncCallState = ContextDict.new("func_call_state")
 
+ResultContext = ContextDict.new(ContextNames.result_context)
+ResultState = ContextDict.new("result_state")
 
 @dataclass
 class ContextBlock(BaseContext):
