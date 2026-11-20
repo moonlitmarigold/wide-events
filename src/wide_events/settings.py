@@ -189,3 +189,5 @@ class Settings:
     def func_call_plugin_manager(self) -> pluggy.PluginManager:
         """The `PluginManager` of `func_call_collectors`, built on first access and kept for this instance."""
         return FuncCallCollector.build_funccall_pm(self.func_call_collectors)
+
+# TODO: The text on the json debug doesnt take up as much space as the other lines -> very unreadable
