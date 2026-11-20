@@ -2,12 +2,19 @@ from functools import wraps
 import logging
 from typing import Callable, Any
 from dataclasses import dataclass
+from pluggy import PluginManager
 
 from .context import BaseContext, ContextCollection, ContextDict
-from .event import CollectorState, ContextNames, FuncCallContext, FuncCallState, LogContext
+from .event import CollectorState, ContextNames, FuncCallContext, FuncCallState, LogContext, ResultState, ResultContext
+from .event import record_exec_active, record_checks_active
 from .settings import LoggerNames, Settings
 from .results import BaseMultiResult
-from .event import SubResult
+from .event import Result
+from .collectors.hooks import LoggingHooks
+
+from types import TracebackType
+from .terminal import debug
+
 
 @dataclass(frozen=True)
 class BaseHandler:
@@ -34,11 +41,13 @@ class ResultHandler(BaseHandler):
     cls:BaseMultiResult
 
     def handle(self, context_name, _not_init, name, context_result, event_context):
+        res = self.cls.count(**context_result)
         if context_name in _not_init:
             # the fields travel as `record.event`, which the `json` formatter of DEFAULT_LOGGING puts into the line
-            return self.cls.count(**event_context)
+            debug(context_result)
+            return res
         else:
-            SubResult.set(event_context)
+            Result.set(sub_result=res)
             return None
 
 
@@ -94,19 +103,42 @@ record_function_call = record_event([FuncCallContext, FuncCallState],
                                     ContextNames.func_call_context, LoggingHandler(logging.getLogger(LoggerNames.FUNC_CALL_LOGGER)))
 # TODO: Combination of FuncCall and LogEvent, that appends the funccall to the Main Event
 
+@dataclass
 class ResultRecorder:
 
-    def with_exec(self):
-        ...
+    exec_active:bool = False
+    checks_active:bool = False
 
-    def with_record_checks(self):
-        ...
+    @classmethod
+    def with_exec(cls):
+        record_exec_active.set(True)
+        return cls(exec_active=True)
+
+    @classmethod
+    def with_record_checks(cls):
+        record_checks_active.set(True)
+        return cls(checks_active=True)
 
     @classmethod
     def record_result(cls):
         ...
 
+    def __enter__(self):
+        return self
 
-def record_result():
-    # TODO: Implement the record of results
-    ...
+    def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None):
+        if self.exec_active:
+            record_exec_active.set(False)
+        if self.checks_active:
+            record_checks_active.set(False)
+
+def stale_plugin_manager():
+    pm = PluginManager("wide_events")
+    pm.add_hookspecs(LoggingHooks)
+    return pm
+
+# TODO: Add wrapper for exec
+record_result = record_event(
+    [ResultContext, ResultState, record_exec_active, record_checks_active],
+    stale_plugin_manager, ContextNames.result_context, ResultHandler(BaseMultiResult)
+)
