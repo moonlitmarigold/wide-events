@@ -22,7 +22,7 @@ def test(recursion:bool=False):
         Checks.run_checks()
     
     if not recursion:
-        _test(True) # Another function with results -> marked as sub_result
+        test(True) # Another function with results -> marked as sub_result
 # -> test returns two values, the result dataclass and whatever the function is returning
 ```
 
