@@ -25,6 +25,7 @@ class InlineCheck:
     on_error:Callable|None = None
 
     def __call__(self, **kwargs):
+        """Run the check with `kwargs` and return its result; while check recording is on, also write it to `Result`."""
         res = self.base_call(**kwargs)
         try:
             if record_checks_active.is_init() and record_checks_active.get() == True:

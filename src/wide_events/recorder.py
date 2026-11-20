@@ -18,16 +18,29 @@ from .terminal import debug
 
 @dataclass(frozen=True)
 class BaseHandler:
+    """What `record_event` does with a call's dropped context; the base does nothing and returns None."""
 
     def handle(self, context_name, _not_init, name, context_result, event_context):
+        """Handle `context_result`, the call's entry for `context_name`; a non-None return is passed back to the caller
+        next to the function's own result.
+
+        Args:
+            _not_init: Names of the contexts that were not open before the call; `context_name` in it means the call
+                was not nested.
+            name: The decorated function's name.
+            event_context: The context class of `context_name`.
+        """
         ...
 
 @dataclass(frozen=True)
 class LoggingHandler(BaseHandler):
+    """Logs a top-level call's fields on `logger`, or merges a nested call's fields into the outer context."""
 
     logger:Any
 
     def handle(self, context_name, _not_init, name, context_result, event_context):
+        """Log `context_result` at INFO with `name` as the message when the call is top-level, else merge it into
+        `event_context` under `name`; return None."""
         if context_name in _not_init:
             # the fields travel as `record.event`, which the `json` formatter of DEFAULT_LOGGING puts into the line
             self.logger.info(name, extra={"event": context_result})
@@ -37,10 +50,13 @@ class LoggingHandler(BaseHandler):
 
 @dataclass(frozen=True)
 class ResultHandler(BaseHandler):
+    """Turns a call's `ResultContext` into a `cls.count(...)` result and returns it, or adds it to the outer one."""
 
     cls:BaseMultiResult
 
     def handle(self, context_name, _not_init, name, context_result, event_context):
+        """Build `cls.count(**context_result)`; return it for a top-level call, else write it to the outer
+        `ResultContext` as `sub_result` and return None."""
         res = self.cls.count(**context_result)
         if context_name in _not_init:
             # the fields travel as `record.event`, which the `json` formatter of DEFAULT_LOGGING puts into the line
@@ -105,22 +121,26 @@ record_function_call = record_event([FuncCallContext, FuncCallState],
 
 @dataclass
 class ResultRecorder:
+    """Context managers that switch exec or check recording on for a `with` block and off at its end."""
 
     exec_active:bool = False
     checks_active:bool = False
 
     @classmethod
     def with_exec(cls):
+        """Set `record_exec_active` to True and return a recorder whose exit sets it back to False."""
         record_exec_active.set(True)
         return cls(exec_active=True)
 
     @classmethod
     def with_record_checks(cls):
+        """Set `record_checks_active` to True and return a recorder whose exit sets it back to False."""
         record_checks_active.set(True)
         return cls(checks_active=True)
 
     @classmethod
     def record_result(cls):
+        """Not implemented; does nothing yet."""
         ...
 
     def __enter__(self):
@@ -133,6 +153,7 @@ class ResultRecorder:
             record_checks_active.set(False)
 
 def stale_plugin_manager():
+    """A `PluginManager` with the `LoggingHooks` specs and no collectors, so `record_result` runs no hooks."""
     pm = PluginManager("wide_events")
     pm.add_hookspecs(LoggingHooks)
     return pm

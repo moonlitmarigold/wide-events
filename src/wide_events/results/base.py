@@ -16,6 +16,7 @@ class Status(StrEnum):
 
 @dataclass
 class CountingProbe:
+    """Mutable running totals of `num` and each `Status`, summed from `StatusCount`s."""
 
     success:int = 0
     failed:int = 0
@@ -25,6 +26,7 @@ class CountingProbe:
     num:int = 0
 
     def add_status_count(self, element:"StatusCount"):
+        """Add the `num` and per-status counts of `element` to these totals, in place."""
         for count in ("num", *[s.value for s in Status]):
             #TODO: Fix circular import for debug function
             setattr(self, count, getattr(self, count) + getattr(element, count))
