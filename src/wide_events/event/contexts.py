@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from enum import StrEnum, auto
 
-from ..context import BaseContext, ContextDict, ReturnContextVars
+from ..context import BaseContext, ContextDict, ReturnContextVars, SingleValueContext
 from .errors import BlockAlreadyAttached
 
 
@@ -24,6 +24,8 @@ FuncCallState = ContextDict.new("func_call_state")
 
 ResultContext = ContextDict.new(ContextNames.result_context)
 ResultState = ContextDict.new("result_state")
+record_checks_active = SingleValueContext.new("result_checks_active", default=False)
+record_exec_active = SingleValueContext.new("record_exec_active", default=False)
 
 @dataclass
 class ContextBlock(BaseContext):
