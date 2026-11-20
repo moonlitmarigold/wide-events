@@ -4,12 +4,15 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
 
-from .results.checks import MultiCheckResult, SingleCheckResult
+from .results.checks import MultiCheckResult, SingleCheckResult, ExceptionResult
+from .event.contexts import record_checks_active, record_exec_active
+from .event import Result
+from .terminal import debug
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass()
+@dataclass(frozen=True)
 class InlineCheck:
     """A check that calls `func` with the keyword arguments it is run with.
 
@@ -22,21 +25,32 @@ class InlineCheck:
     on_error:Callable|None = None
 
     def __call__(self, **kwargs):
+        res = self.base_call(**kwargs)
+        try:
+            if record_checks_active.is_init() and record_checks_active.get() == True:
+                Result.set(checks=res)
+        except Exception as e:
+            debug(ExceptionResult.from_exception(e).dump()) #
+        return res
+
+    def base_call(self, **kwargs):
         """Run the check with `kwargs` and return its result."""
         error = self.on_error if self.on_error else lambda:None
         # Check if args in kwargs
         for arg in self.args:
             if arg not in kwargs:
-                logger.warning("Inline Check: Given Argument %r is not in kwargs (%s)", arg, kwargs)
+                logger.warning("Inline Check: Given Argument %r is not in kwargs (%s)", arg, kwargs) # TODO: New Ui for things like these
+                debug(f"Inline Check: Given Argument {arg} is not in kwargs ({kwargs})")
                 return SingleCheckResult.failed(self.exec_name)
         # Run the Check function // predefine some
         # Return Check Result
         try:
             res = self.func(**kwargs)
-            return SingleCheckResult.success(self.exec_name) if res else SingleCheckResult.failed(self.exec_name)
+            return SingleCheckResult.success(self.exec_name) if res else SingleCheckResult.failed(self.exec_name) # TODO: Reason for failure, e.g. just the check failing
         except Exception as exe:
             error()
             return SingleCheckResult.from_exception(self.exec_name, exe)
+
 
     @cached_property
     def exec_name(self) -> str:
@@ -68,5 +82,12 @@ class Checks:
 
     def __call__(self, **kwargs):
         """Run every check with `kwargs` and count the results by status."""
-        results = [c(**kwargs) for c in self.checks]
-        return MultiCheckResult.count(self.checks, results)
+        results = [c.base_call(**kwargs) for c in self.checks]
+        mc_result = MultiCheckResult.count(self.checks, results)
+        try:
+            if record_checks_active.is_init() and record_checks_active.get():
+                Result.set(checks=[mc_result])
+        except Exception as e:
+            debug(ExceptionResult.from_exception(e).dump()) #
+        debug(mc_result)
+        return mc_result
