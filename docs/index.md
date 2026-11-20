@@ -22,7 +22,7 @@ result type collected for you.
 
 - [**Getting started**](guide/getting-started.md): your first event in two minutes
 - [**Settings**](guide/settings.md): collectors, logging config and debug output
-- [**API reference**](api/settings.md): generated from the docstrings
+- [**API reference**](reference/index.md): generated from the docstrings
 - [**Design**](DESIGN.md): where the idea comes from and how it works
 
 </div>
