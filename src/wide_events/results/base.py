@@ -14,6 +14,21 @@ class Status(StrEnum):
     skipped = auto()
     queued = auto()
 
+@dataclass
+class CountingProbe:
+
+    success:int = 0
+    failed:int = 0
+    warning:int = 0
+    skipped:int = 0
+    queued:int = 0
+    num:int = 0
+
+    def add_status_count(self, element:"StatusCount"):
+        for count in ("num", *[s.value for s in Status]):
+            #TODO: Fix circular import for debug function
+            setattr(self, count, getattr(self, count) + getattr(element, count))
+
 @dataclass(frozen=True)
 class BaseResult:
     """Base for results that dump to JSON data; `result_name` tags each dump with the result's kind."""
