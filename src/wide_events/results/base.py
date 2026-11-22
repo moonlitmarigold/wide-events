@@ -25,11 +25,14 @@ class CountingProbe:
     queued:int = 0
     num:int = 0
 
-    def add_status_count(self, element:"StatusCount"):
-        """Add the `num` and per-status counts of `element` to these totals, in place."""
-        for count in ("num", *[s.value for s in Status]):
-            #TODO: Fix circular import for debug function
-            setattr(self, count, getattr(self, count) + getattr(element, count))
+    def add(self, element:"SingleStatus | StatusCount"):
+        """Add `element` to these totals, in place: a `StatusCount` adds its counts, a `SingleStatus` counts as one."""
+        if isinstance(element, StatusCount):
+            for count in ("num", *Status):
+                setattr(self, count, getattr(self, count) + getattr(element, count))
+        else:
+            setattr(self, element.status, getattr(self, element.status) + 1)
+            self.num += 1
 
 @dataclass(frozen=True)
 class BaseResult:
