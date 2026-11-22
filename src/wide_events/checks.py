@@ -29,7 +29,7 @@ class InlineCheck:
         res = self.base_call(**kwargs)
         try:
             if record_checks_active.is_init() and record_checks_active.get() == True:
-                Result.set(checks=res)
+                Result.set(checks=[res])
         except Exception as e:
             debug(ExceptionResult.from_exception(e).dump()) #
         return res
