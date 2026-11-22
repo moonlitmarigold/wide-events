@@ -38,7 +38,7 @@ Layers, each importing only from the ones below; the pre-restructure package is 
 
 | Layer | Contents |
 |---|---|
-| `context`, `results` | ContextVar plumbing (`BaseContext`, `ContextDict`, `ContextCollection`, ...); result dataclasses |
+| `debug`, `context`, `results` | `debug()` on the debug logger (stdlib only); ContextVar plumbing (`BaseContext`, `ContextDict`, `ContextCollection`, ...); result dataclasses |
 | `event` | named contexts (`LogContext`, `CollectorState`, `ContextBlock`), `EventBlock`s, `Timer`, errors |
 | `collectors` | `hooks` (pluggy specs), `base` (base classes, both registries), `builtin` (`log_event`), `func_call` (`record_function_call`) |
 | `settings` | `DEFAULT_LOGGING`, `LoggerNames`, `DEFAULT_COLLECTORS`; `Settings` (frozen dataclass, `apply()`), the composition root |

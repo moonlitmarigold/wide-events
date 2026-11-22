@@ -5,7 +5,7 @@ import pytest
 from wide_events.event import LogEvent
 from wide_events.recorder import log_event
 from wide_events.settings import LoggerNames, Settings
-from wide_events.terminal import debug, debug_exec
+from wide_events.debug import debug, debug_exec
 
 
 @log_event
@@ -69,3 +69,12 @@ def test_apply_keeps_the_callers_config():
     Settings(debug=True, logging=config).apply()
 
     assert config["loggers"] == loggers
+
+
+def test_debug_writes_to_the_applied_logger_name(caplog):
+    Settings(debug_logger_name="app.debug", logging=None).apply()
+
+    with caplog.at_level(logging.DEBUG, logger="app.debug"):
+        debug("b")
+
+    assert [(r.name, r.message) for r in caplog.records] == [("app.debug", "b")]

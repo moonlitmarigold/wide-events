@@ -7,6 +7,7 @@ from typing import ClassVar
 
 import pluggy
 
+from .debug import DEFAULT_DEBUG_LOGGER, use_logger
 from .collectors import FUNCCALL_COLLECTORS, FuncCallCollector, LOGGING_COLLECTORS, LoggingCollector
 from .event import EventBlock, SampleLogEvent
 
@@ -16,7 +17,7 @@ class LoggerNames(StrEnum):
 
     EVENT_LOGGER = "wide_events.event"
     FUNC_CALL_LOGGER = "wide_events.func_call"
-    DEBUG = "wide_events.debug"
+    DEBUG = DEFAULT_DEBUG_LOGGER
 
 # TODO: Document the logging settings: what each handler/logger is for, that the console handler is WARNING (so
 #  events at INFO never show there), and how to route events elsewhere (own handler + json formatter + propagate=False)
@@ -116,8 +117,8 @@ class Settings:
         func_call_collectors: Keys of `FUNCCALL_COLLECTORS` that `record_function_call` runs.
         event_block: The block behind `LogEvent`. Not read yet: `LogEvent` is still bound at import.
         logging: Passed to `dictConfig` by `apply()`; None leaves logging to the app.
-        debug: `apply()` adds the debug logger at DEBUG on the `debug` handler, so `terminal.debug()` shows.
-        debug_logger_name: The logger `terminal.debug()` writes to.
+        debug: `apply()` adds the debug logger at DEBUG on the `debug` handler, so `debug.debug()` shows.
+        debug_logger_name: The logger `debug.debug()` writes to; `apply()` hands it to the `debug` module.
         debug_events: `apply()` adds the `debug_json` handler to the event and function-call loggers, so each wide
             event also shows on the console as indented JSON.
     """
@@ -149,6 +150,7 @@ class Settings:
 
         if self.logging is not None:
             dictConfig(self.logging_config())
+        use_logger(self.debug_logger_name)
         # on the base class, so `AppSettings().apply()` is seen by `Settings.active()` too
         Settings._active = self
         return self

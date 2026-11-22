@@ -7,7 +7,7 @@ from typing import Any
 from .results.checks import MultiCheckResult, SingleCheckResult, ExceptionResult
 from .event.contexts import record_checks_active, record_exec_active
 from .event import Result
-from .terminal import debug
+from .debug import debug
 
 logger = logging.getLogger(__name__)
 
