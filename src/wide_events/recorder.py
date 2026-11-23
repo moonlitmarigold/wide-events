@@ -1,18 +1,16 @@
+from contextlib import contextmanager
 from functools import wraps
 import logging
 from typing import Callable, Any
 from dataclasses import dataclass, asdict
-from pluggy import PluginManager
 
-from .context import BaseContext, ContextCollection, ContextDict
+from .context import BaseContext, ContextCollection, ContextDict, SingleValueContext
 from .event import CollectorState, ContextNames, FuncCallContext, FuncCallState, LogContext, ResultState, ResultContext
-from .event import record_exec_active, record_checks_active
+from .event import record_exec_active, record_checks_active, record_current_active_step
 from .settings import LoggerNames, Settings
-from .results import BaseMultiResult
+from .results import BaseMultiResult, MultiResult
 from .event import Result
-from .collectors.hooks import LoggingHooks
 
-from types import TracebackType
 from .debug import debug
 
 
@@ -71,7 +69,7 @@ class EventInjectingHandler(LoggingHandler):
 class ResultHandler(BaseHandler):
     """Turns a call's `ResultContext` into a `cls.count(...)` result and returns it, or adds it to the outer one."""
 
-    cls:BaseMultiResult
+    cls:type[BaseMultiResult]
 
     def handle(self, context_name, _not_init, name, context_result, event_context):
         """Build `cls.count(**context_result)`; return it for a top-level call, else write it to the outer
@@ -82,7 +80,7 @@ class ResultHandler(BaseHandler):
             debug(context_result)
             return res
         else:
-            Result.set(sub_result=res)
+            Result.set(sub_result=[res])
             return None
 
 
@@ -172,47 +170,39 @@ def log_event_with_call(func):
     return log_event(record_function_call_in_event(func))
 
 
-@dataclass
+@contextmanager
+def switched_on(flag:type[SingleValueContext], value:Any):
+    """Set `flag` to True for the `with` block and back to its previous value after it, also when the block raises;
+    the previous value keeps an outer block of the same flag on when an inner one ends."""
+    previous = flag.get()
+    flag.set(value)
+    try:
+        yield
+    finally:
+        flag.set(previous)
+
+
 class ResultRecorder:
-    """Context managers that switch exec or check recording on for a `with` block and off at its end."""
+    """Context managers that switch exec or check recording on for a `with` block."""
 
-    exec_active:bool = False
-    checks_active:bool = False
+    @staticmethod
+    def with_exec():
+        """Record each `record_function_call` in the block as an `ExecResult` (see `ExecResultCollector`)."""
+        return switched_on(record_exec_active, True)
 
-    @classmethod
-    def with_exec(cls):
-        """Set `record_exec_active` to True and return a recorder whose exit sets it back to False."""
-        record_exec_active.set(True)
-        return cls(exec_active=True)
+    @staticmethod
+    def with_record_checks():
+        """Write each check run in the block to `checks` of the current `ResultContext`."""
+        return switched_on(record_checks_active, True)
 
-    @classmethod
-    def with_record_checks(cls):
-        """Set `record_checks_active` to True and return a recorder whose exit sets it back to False."""
-        record_checks_active.set(True)
-        return cls(checks_active=True)
+    @staticmethod
+    def new_step(step:str):
+        if not isinstance(step, str) or not step:
+            # "" is the flag's "no step" value, so an empty name would record the step's results at the top level
+            raise ValueError(f"new_step needs a non-empty step name (got {step!r}).")
+        return switched_on(record_current_active_step, step)
 
-    @classmethod
-    def record_result(cls):
-        """Not implemented; does nothing yet."""
-        ...
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None):
-        if self.exec_active:
-            record_exec_active.set(False)
-        if self.checks_active:
-            record_checks_active.set(False)
-
-def stale_plugin_manager():
-    """A `PluginManager` with the `LoggingHooks` specs and no collectors, so `record_result` runs no hooks."""
-    pm = PluginManager("wide_events")
-    pm.add_hookspecs(LoggingHooks)
-    return pm
-
-# TODO: Add wrapper for exec
 record_result = record_event(
-    [ResultContext, ResultState, record_exec_active, record_checks_active],
-    stale_plugin_manager, ContextNames.result_context, ResultHandler(BaseMultiResult)
+    [ResultContext, ResultState, record_exec_active, record_checks_active, record_current_active_step],
+    lambda: Settings.active().result_plugin_manager, ContextNames.result_context, ResultHandler(MultiResult)
 )
