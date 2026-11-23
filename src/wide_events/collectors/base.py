@@ -7,7 +7,7 @@ from class_registry import ClassRegistry
 from class_registry.base import AutoRegister
 
 from ..context import BaseContext
-from ..event import CollectorState, FuncCallContext, FuncCallState, LogContext
+from ..event import CollectorState, FuncCallContext, FuncCallState, LogContext, ResultContext, ResultState
 from ..results import ExceptionResult
 from .hooks import LoggingHooks
 
@@ -128,3 +128,22 @@ class FuncCallCollector(AutoRegister(FUNCCALL_COLLECTORS), BaseCollector, ABC):
         Input: `FuncCallCollector.build_funccall_pm(("ArgumentsCollector",))`; `Settings` caches the result.
         """
         return BaseCollector.new_pm(FUNCCALL_COLLECTORS, names)
+
+
+RESULT_COLLECTORS = ClassRegistry["RecordResultCollector"](attr_name="name", unique=True)
+
+class RecordResultCollector(AutoRegister(RESULT_COLLECTORS), BaseCollector, ABC):
+    """A collector for `record_result`; each concrete subclass registers itself in `RESULT_COLLECTORS` under its
+    `name`. Its fields land in `meta` of the built result, e.g. `set(duration_ms=3.2)` -> `meta: {duration_ms: 3.2}`."""
+
+    hook_names = ("on_create", "on_exception", "on_finish")
+    context = ResultContext
+    state_context = ResultState
+
+    @staticmethod
+    def build_result_pm(names:Iterable[str]) -> pluggy.PluginManager:
+        """A new `PluginManager` of the named `RESULT_COLLECTORS`.
+
+        Input: `RecordResultCollector.build_result_pm(("MyResultCollector",))`; `Settings` caches the result.
+        """
+        return BaseCollector.new_pm(RESULT_COLLECTORS, names)

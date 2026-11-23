@@ -4,10 +4,11 @@ logging_hookspec = pluggy.HookspecMarker("wide_events")
 logging_hookimpl = pluggy.HookimplMarker("wide_events")
 # same project name as the logging marker: function-call collectors implement `LoggingHooks` too
 func_call_hookimpl = pluggy.HookimplMarker("wide_events")
+result_hookimpl = pluggy.HookimplMarker("wide_events")
 
 class LoggingHooks:  # was the enum
-    """The pluggy hookspecs of the `log_event` and `record_function_call` phases, which `LoggingCollector` and
-    `FuncCallCollector` subclasses implement."""
+    """The pluggy hookspecs of the `log_event`, `record_function_call` and `record_result` phases, which
+    `LoggingCollector`, `FuncCallCollector` and `RecordResultCollector` subclasses implement."""
 
     @logging_hookspec
     def on_create(self, name, func, args, kwargs):

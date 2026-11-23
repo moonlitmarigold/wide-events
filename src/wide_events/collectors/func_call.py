@@ -9,6 +9,8 @@ import time
 from functools import cache
 from typing import ClassVar
 
+from ..event import Result, record_exec_active
+from ..results import ExecResult, Status
 from .base import FuncCallCollector
 from .hooks import func_call_hookimpl
 
@@ -103,3 +105,30 @@ class ResourceCollector(FuncCallCollector):
             "max_rss": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
             "thread": threading.current_thread().name,
         })
+
+
+class ExecResultCollector(FuncCallCollector):
+    """While exec recording is on (`ResultRecorder.with_exec()`), appends each call's outcome as an `ExecResult` to
+    `exec_result` of the open `ResultContext`, where `BaseMultiResult.count` counts it.
+
+    Input: `with ResultRecorder.with_exec(): step()` -> `exec_result: [ExecResult(name="step", status=success)]`;
+    a raising `step` -> `ExecResult.from_exception("step", exc)`, status failed. Outside `with_exec()` it writes
+    nothing, so it is safe among the default collectors.
+    """
+
+    name = "ExecResultCollector"
+
+    @func_call_hookimpl
+    def on_finish(self, name, func, args, kwargs, result):
+        self.record(ExecResult(name, Status.success, None, None))
+
+    @func_call_hookimpl
+    def on_exception(self, name, func, args, kwargs, exception):
+        self.record(ExecResult.from_exception(name, exception))
+
+    @staticmethod
+    def record(exec_result:ExecResult):
+        """Append `exec_result` to `exec_result` of the open `ResultContext`, if exec recording is on."""
+        if record_exec_active.is_init() and record_exec_active.get():
+            # a list, so `Result` appends to the execs already recorded instead of replacing them
+            Result.set(exec_result=[exec_result])

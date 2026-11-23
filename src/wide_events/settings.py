@@ -8,7 +8,8 @@ from typing import ClassVar
 import pluggy
 
 from .debug import DEFAULT_DEBUG_LOGGER, use_logger
-from .collectors import FUNCCALL_COLLECTORS, FuncCallCollector, LOGGING_COLLECTORS, LoggingCollector
+from .collectors import (FUNCCALL_COLLECTORS, FuncCallCollector, LOGGING_COLLECTORS, LoggingCollector,
+                         RecordResultCollector, RESULT_COLLECTORS)
 from .event import EventBlock, SampleLogEvent
 
 
@@ -103,7 +104,11 @@ DEFAULT_FUNC_CALL_COLLECTORS = (
     "EnvironmentCollector",
     "ArgumentsCollector",
     "ResourceCollector",
+    "ExecResultCollector",
 )
+
+# The same for `record_result`; none ship yet, an app adds its own `RecordResultCollector`s here.
+DEFAULT_RESULT_COLLECTORS: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -115,6 +120,7 @@ class Settings:
     Attributes:
         collectors: Keys of `LOGGING_COLLECTORS` that `log_event` runs, e.g. `"TimingCollector"`.
         func_call_collectors: Keys of `FUNCCALL_COLLECTORS` that `record_function_call` runs.
+        result_collectors: Keys of `RESULT_COLLECTORS` that `record_result` runs.
         event_block: The block behind `LogEvent`. Not read yet: `LogEvent` is still bound at import.
         logging: Passed to `dictConfig` by `apply()`; None leaves logging to the app.
         debug: `apply()` adds the debug logger at DEBUG on the `debug` handler, so `debug.debug()` shows.
@@ -125,6 +131,7 @@ class Settings:
 
     collectors: tuple[str, ...] = DEFAULT_COLLECTORS
     func_call_collectors: tuple[str, ...] = DEFAULT_FUNC_CALL_COLLECTORS
+    result_collectors: tuple[str, ...] = DEFAULT_RESULT_COLLECTORS
     event_block: type[EventBlock] = SampleLogEvent
     logging: dict | None = field(default_factory=lambda: deepcopy(DEFAULT_LOGGING))
     debug:bool = False
@@ -135,7 +142,8 @@ class Settings:
 
     def __post_init__(self):
         for field_name, registry in (("collectors", LOGGING_COLLECTORS),
-                                     ("func_call_collectors", FUNCCALL_COLLECTORS)):
+                                     ("func_call_collectors", FUNCCALL_COLLECTORS),
+                                     ("result_collectors", RESULT_COLLECTORS)):
             unknown = [name for name in getattr(self, field_name) if name not in registry]
             if unknown:
                 raise ValueError(
@@ -191,5 +199,10 @@ class Settings:
     def func_call_plugin_manager(self) -> pluggy.PluginManager:
         """The `PluginManager` of `func_call_collectors`, built on first access and kept for this instance."""
         return FuncCallCollector.build_funccall_pm(self.func_call_collectors)
+
+    @cached_property
+    def result_plugin_manager(self) -> pluggy.PluginManager:
+        """The `PluginManager` of `result_collectors`, built on first access and kept for this instance."""
+        return RecordResultCollector.build_result_pm(self.result_collectors)
 
 # TODO: The text on the json debug doesnt take up as much space as the other lines -> very unreadable
