@@ -4,7 +4,7 @@ import pytest
 
 from wide_events.collectors import ArgumentsCollector
 from wide_events.event import LogEvent
-from wide_events.recorder import log_event, record_function_call
+from wide_events.recorder import log_event, log_event_with_call, record_function_call, record_function_call_in_event
 from wide_events.settings import LoggerNames, Settings
 
 
@@ -108,3 +108,61 @@ def test_debug_events_also_show_function_calls():
     loggers = Settings(debug_events=True).logging_config()["loggers"]
 
     assert loggers[LoggerNames.FUNC_CALL_LOGGER]["handlers"] == ["file", "debug_json"]
+
+
+@record_function_call_in_event
+def refund(user, amount):
+    return amount
+
+
+@log_event
+def refund_job():
+    refund("ann", 3)
+    refund("bob", 5)
+
+
+@log_event_with_call
+def pay(user, token):
+    return 1
+
+
+def test_call_in_event_lands_in_the_wide_event_once_per_call(calls, events):
+    refund_job()
+
+    [(name, event)] = events
+    assert (name, [(c["function"], c["args"]) for c in event["function_calls"]], calls) == (
+        "refund_job", [("refund", {"user": "ann", "amount": 3}), ("refund", {"user": "bob", "amount": 5})], []
+    )
+
+
+def test_call_in_event_without_an_event_logs_on_its_own(calls, events):
+    refund("ann", 3)
+
+    [(name, event)] = calls
+    assert (name, event["args"], events) == ("refund", {"user": "ann", "amount": 3}, [])
+
+
+def test_log_event_with_call_puts_both_into_one_event(calls, events):
+    assert pay("ann", "s3cr3t") == 1
+
+    [(name, event)] = events
+    [call] = event["function_calls"]
+    assert (name, call["function"], call["args"], "outcome" in event, calls) == (
+        "pay", "pay", {"user": "ann", "token": "[REDACTED]"}, True, []
+    )
+
+
+@log_event_with_call
+def declined(user):
+    raise ValueError("card declined")
+
+
+def test_raising_call_still_emits_its_event(calls, events):
+    with pytest.raises(ValueError, match="card declined"):
+        declined("ann")
+
+    [(name, event)] = events
+    [call] = event["function_calls"]
+    assert (name, event["outcome"], event["exception"]["exception"], call["args"], calls) == (
+        "declined", "failed", "ValueError", {"user": "ann"}, []
+    )

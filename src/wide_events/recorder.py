@@ -1,7 +1,7 @@
 from functools import wraps
 import logging
 from typing import Callable, Any
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
 from pluggy import PluginManager
 
 from .context import BaseContext, ContextCollection, ContextDict
@@ -13,7 +13,7 @@ from .event import Result
 from .collectors.hooks import LoggingHooks
 
 from types import TracebackType
-from .terminal import debug
+from .debug import debug
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,25 @@ class LoggingHandler(BaseHandler):
         else:
             event_context.update({name: context_result})
         return None
+
+@dataclass(frozen=True)
+class EventInjectingHandler(LoggingHandler):
+    """A `LoggingHandler` that appends a top-level call to the open `target` event instead of logging it on its own;
+    without an open `target` it logs as usual.
+
+    Input: `@log_event def job(): charge("ann")` with `charge` recorded through this handler ->
+    `job` event: `{..., function_calls: [{function: "charge", args: {...}, environment: {...}, resources: {...}}]}`
+    """
+
+    target: type[ContextDict] = LogContext
+    key: str = "function_calls"
+
+    def handle(self, context_name, _not_init, name, context_result, event_context):
+        if context_name in _not_init and self.target.is_init():
+            # a list, not `{name: fields}`: merging under the name would overwrite a function called twice per event
+            self.target.update({self.key: [{"function": name, **context_result}]}, append_lists=True)
+            return None
+        return super().handle(context_name, _not_init, name, context_result, event_context)
 
 @dataclass(frozen=True)
 class ResultHandler(BaseHandler):
@@ -98,26 +117,60 @@ def record_event(_list_ctx:list[BaseContext], _pm:Callable, context_name:str, re
                 pm.hook.on_finish(name=name, func=func, args=args, kwargs=kwargs, result=result)
             except Exception as e:
                 pm.hook.on_exception(name=name, func=func, args=args, kwargs=kwargs, exception=e)
-                raise e
+                raise
             finally:
-                _drop = ctx.drop()
-                context_result = _drop.get(context_name)
-
-            _handler = result_handler.handle(context_name, _not_init, name, context_result, event_context)
+                context_result = ctx.drop().get(context_name)
+                # in `finally`, so a raising call is still handled: its event is the one carrying the exception
+                _handler = result_handler.handle(context_name, _not_init, name, context_result, event_context)
             return result if not _handler else (result, _handler)
 
         return wrapper
     return log_event
 
+@dataclass(frozen=True)
+class MaskRecordEvent:
+
+    _list_ctx: list[BaseContext]
+    _pm: Callable
+    context_name: str
+    result_handler: type[BaseHandler]
+    result_handler_args: tuple
+
+    def __call__(self, **kwargs):
+        args = {**{**asdict(self), **kwargs}}
+        args["result_handler"] = args["result_handler"](*args["result_handler_args"])
+        del args["result_handler_args"]
+        return record_event(**args)
+
+    def with_logger_name(self, logger_name:str):
+        return self.__call__(result_handler_args=(logging.getLogger(logger_name)))
+
+
+# TODO: Custom LoggerName with wrapper
 # a lambda, so each call reads the settings active then, not the ones at import
-log_event = record_event([LogContext, CollectorState], lambda: Settings.active().plugin_manager,
-                         ContextNames.log_context, LoggingHandler(logging.getLogger(LoggerNames.EVENT_LOGGER)))
+LogEventClass = MaskRecordEvent([LogContext, CollectorState], lambda: Settings.active().plugin_manager,
+                         ContextNames.log_context, LoggingHandler, (logging.getLogger(LoggerNames.EVENT_LOGGER),))
+log_event = LogEventClass()
 
 # its own contexts, so a function call records apart from any `log_event` around it
-record_function_call = record_event([FuncCallContext, FuncCallState],
+FuncCallEventClass = MaskRecordEvent([FuncCallContext, FuncCallState],
                                     lambda: Settings.active().func_call_plugin_manager,
-                                    ContextNames.func_call_context, LoggingHandler(logging.getLogger(LoggerNames.FUNC_CALL_LOGGER)))
-# TODO: Combination of FuncCall and LogEvent, that appends the funccall to the Main Event
+                                    ContextNames.func_call_context, LoggingHandler, (logging.getLogger(LoggerNames.FUNC_CALL_LOGGER),))
+record_function_call = FuncCallEventClass()
+
+# `record_function_call` whose calls inside a `log_event` land in that event's `function_calls`
+LogEventFuncCallEventClass = MaskRecordEvent([FuncCallContext, FuncCallState],
+                                             lambda: Settings.active().func_call_plugin_manager,
+                                             ContextNames.func_call_context,
+                                             EventInjectingHandler, (logging.getLogger(LoggerNames.FUNC_CALL_LOGGER),))
+record_function_call_in_event = LogEventFuncCallEventClass()
+
+def log_event_with_call(func):
+    """`log_event` and `record_function_call` in one: the call's own fields (args, environment, resources) land in
+    its wide event under `function_calls`, so one line holds both."""
+    # log_event outermost: its LogContext must still be open when the function call drops and injects
+    return log_event(record_function_call_in_event(func))
+
 
 @dataclass
 class ResultRecorder:
