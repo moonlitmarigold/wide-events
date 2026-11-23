@@ -26,6 +26,8 @@ ResultContext = ContextDict.new(ContextNames.result_context)
 ResultState = ContextDict.new("result_state")
 record_checks_active = SingleValueContext.new("result_checks_active", default=False)
 record_exec_active = SingleValueContext.new("record_exec_active", default=False)
+# "" rather than None: a context whose value is None counts as not open, so `set()` would raise
+record_current_active_step = SingleValueContext.new("record_current_active_step", default="")
 
 @dataclass
 class ContextBlock(BaseContext):

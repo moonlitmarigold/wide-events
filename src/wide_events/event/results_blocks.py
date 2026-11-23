@@ -1,5 +1,6 @@
+
 from .blocks import EventBlock
-from .contexts import ResultContext
+from .contexts import ResultContext, record_current_active_step
 
 class CheckResultBlock(EventBlock, abstract=False):
     """Block that appends its fields to the `checks` list of the current `ResultContext`."""
@@ -33,3 +34,11 @@ class Result(EventBlock, abstract=False):
     use_namespace_on_write = False
 
     _context_event = ResultContext
+
+    @classmethod
+    def set(cls, **kwargs):
+        value = record_current_active_step.get()
+        if value:
+            super().set(steps={value:kwargs})
+        else:
+            super().set(**kwargs)
