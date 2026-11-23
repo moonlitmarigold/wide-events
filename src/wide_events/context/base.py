@@ -9,7 +9,7 @@ class ReturnContextVars:
     """Factories for the ContextVars that contexts hold their value in."""
 
     @staticmethod
-    def with_uuid4(base_name:str = '', _default:Any=None):
+    def with_uuid4(base_name:str = ''):
         """A new ContextVar named `base_name` plus a random hex suffix, with `_default` as its default.
 
         The default object is shared: every context that never set the var gets this same object back.
@@ -90,7 +90,7 @@ class BaseContext(ABC):
         # every subclass gets its own var unless its body sets one
         if "_contex_var" not in cls.__dict__:
             var_default = None if default is _NO_DEFAULT else default
-            cls._contex_var = ReturnContextVars.with_uuid4(cls.__name__ + "-", var_default)
+            cls._contex_var = ReturnContextVars.with_uuid4(cls.__name__ + "-")
         # an explicit default beats an inherited context_default, but not one in the class body
         if default is not _NO_DEFAULT and "context_default" not in cls.__dict__:
             cls.context_default = lambda: default
