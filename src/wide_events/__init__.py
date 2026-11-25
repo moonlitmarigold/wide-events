@@ -7,11 +7,13 @@ from .checks import Checks, InlineCheck
 from .results import MultiCheckResult, SingleCheckResult, Status
 from .settings import DEFAULT_COLLECTORS, DEFAULT_LOGGING, LoggerNames, Settings
 from .recorder import log_event
+from .triggers import BaseTrigger, ExceptionTrigger, TriggerFactory, TriggerRegister, activate_trigger
 
 __all__ = [
-    "BlockAlreadyAttached", "Checks", "ContextBlock", "ContextList", "DEFAULT_COLLECTORS", "DEFAULT_LOGGING",
-    "EventBlock", "ExceptionEvent", "HookErrorEvent", "InlineCheck", "LogContext", "LogEvent", "LoggerNames",
-    "MultiCheckResult", "SingleCheckResult", "Settings", "StatefulEventBlock", "Status", "TimerEventBlock",
+    "BaseTrigger", "BlockAlreadyAttached", "Checks", "ContextBlock", "ContextList", "DEFAULT_COLLECTORS",
+    "DEFAULT_LOGGING", "EventBlock", "ExceptionEvent", "ExceptionTrigger", "HookErrorEvent", "InlineCheck",
+    "LogContext", "LogEvent", "LoggerNames", "MultiCheckResult", "SingleCheckResult", "Settings",
+    "StatefulEventBlock", "Status", "TimerEventBlock", "TriggerFactory", "TriggerRegister", "activate_trigger",
     "log_event",
 ]
 
