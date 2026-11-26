@@ -63,6 +63,12 @@ nav:
   - Guide:
       - Getting started: guide/getting-started.md
       - Settings: guide/settings.md
+      - Event blocks: guide/event-blocks.md
+      - Collectors: guide/collectors.md
+      - Function calls: guide/function-calls.md
+      - Results and checks: guide/results.md
+      - Triggers: guide/triggers.md
+      - Terminal UI: guide/terminal-ui.md
       - Contexts:
           - guide/context/index.md
           - ContextDict: guide/context/context-dict.md
@@ -73,3 +79,4 @@ nav:
   - Design:
       - Design: DESIGN.md
       - Decisions: DECISIONS.md
+      - Trigger system: trigger_idea.md

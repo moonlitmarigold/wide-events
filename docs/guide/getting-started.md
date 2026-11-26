@@ -46,6 +46,30 @@ import_orders("orders.csv")
 
 The same event lands in `logs/wide_events.log` as a single line.
 
+## Add your own fields
+
+Anything your code knows about the work goes into the same event, from anywhere below the decorated function:
+
+```python
+from wide_events import LogEvent, log_event
+
+@log_event
+def import_orders(path):
+    LogEvent.set(path=path, user={"id": 7})
+    rows = parse(path)
+    LogEvent.set(rows=rows)
+```
+
+`set(...)` merges: dicts merge key by key, other values overwrite. To group fields under a key of their own, see
+[Event blocks](event-blocks.md).
+
 !!! tip "Nested calls"
     A `log_event` function called inside another one does not log on its own: its fields are merged
     into the outer event under the function's name.
+
+## Where to go next
+
+- [Settings](settings.md): pick collectors, change where events go, turn on debug output
+- [Collectors](collectors.md): what each built-in collector writes, and how to write your own
+- [Function calls](function-calls.md): record arguments, environment and resources of single calls
+- [Results and checks](results.md): count what succeeded and failed in a run

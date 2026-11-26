@@ -22,6 +22,10 @@ result type collected for you.
 
 - [**Getting started**](guide/getting-started.md): your first event in two minutes
 - [**Settings**](guide/settings.md): collectors, logging config and debug output
+- [**Collectors**](guide/collectors.md): the fields you get for free, and your own
+- [**Function calls**](guide/function-calls.md): arguments, environment and resources of single calls
+- [**Results and checks**](guide/results.md): count what succeeded and failed (experimental)
+- [**Triggers**](guide/triggers.md): run code by name or on an exception
 - [**API reference**](reference/index.md): generated from the docstrings
 - [**Design**](DESIGN.md): where the idea comes from and how it works
 
