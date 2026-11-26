@@ -277,7 +277,7 @@ def test_registering_after_the_order_is_resolved_warns_and_is_ignored(ns):
         assert statuses(TriggerRegister.start_trigger(ns, "on_tick")) == [("Early.on_tick", Status.success)]
 
 
-def test_nested_activation_of_the_same_namespace_warns_and_fires_once(ns):
+def test_nested_activation_of_the_same_namespace_fires_in_each(ns):
     seen = []
 
     class Recorder(ExceptionTrigger):
@@ -294,9 +294,46 @@ def test_nested_activation_of_the_same_namespace_warns_and_fires_once(ns):
     def outer():
         inner()
 
-    with pytest.warns(TriggerWarning, match="already active"):
-        outer()
-    assert len(seen) == 1
+    outer()
+    assert len(seen) == 2
+
+
+def test_nested_activation_gets_its_own_factory_instances(ns):
+    counters = []
+
+    class Counter(BaseTrigger):
+        def __init__(self):
+            self.count = 0
+            counters.append(self)
+
+        def on_tick(self):
+            self.count += 1
+
+    class CounterFactory(TriggerFactory):
+        sub_triggers = ("on_tick",)
+        resulting_class = Counter
+        register = ns
+
+        def create(self):
+            return Counter()
+
+    other = TriggerRegister.new_uuid_namespace()
+
+    class OtherTick(BaseTrigger):
+        @other
+        @staticmethod
+        def on_tick():
+            ...
+
+    with activate_trigger(ns), activate_trigger(other):
+        TriggerRegister.start_trigger(ns, "on_tick")
+        with activate_trigger(ns):
+            TriggerRegister.start_trigger(ns, "on_tick")
+            # the outer namespaces stay active inside a nested activation
+            TriggerRegister.start_trigger(other, "on_tick")
+        TriggerRegister.start_trigger(ns, "on_tick")
+
+    assert [counter.count for counter in counters] == [2, 1]
 
 
 def test_inherited_triggers_come_from_abstract_bases(ns):

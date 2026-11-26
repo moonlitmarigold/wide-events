@@ -1,8 +1,6 @@
-import warnings
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from .errors import TriggerWarning
 from .registry import ActiveTriggers, TriggerNamespace, TriggerRegister
 
 
@@ -17,17 +15,11 @@ class TriggerActivation:
     # a generator context manager doubles as a decorator and builds a fresh generator per call
     @contextmanager
     def active(self):
-        opened = None if ActiveTriggers.is_init() else ActiveTriggers.init()
-        active = ActiveTriggers.get()
-        if self.namespace.name in active:
-            warnings.warn(
-                f"Namespace {self.namespace.name!r} is already active; the inner activation is ignored and the "
-                f"outer one handles its triggers.",
-                TriggerWarning, stacklevel=3,
-            )
-            yield
-            return
-        active[self.namespace.name] = {}
+        outer = ActiveTriggers.get() or {}
+        # a fresh context per run: a nested activation of the same namespace gets its own factory instances, and
+        # the outer ones are back once it ends. The other active namespaces stay active inside it
+        opened = ActiveTriggers.init()
+        ActiveTriggers.get().update({**outer, self.namespace.name: {}})
         try:
             yield
         except Exception as exc:
@@ -36,9 +28,7 @@ class TriggerActivation:
             if self.exception_raise:
                 raise
         finally:
-            del active[self.namespace.name]
-            if opened is not None:
-                opened.drop()
+            opened.drop()
 
 
 def activate_trigger(namespace:TriggerNamespace, on_exception:str | None = None, exception_raise:bool = True):
