@@ -39,13 +39,28 @@ Layers, each importing only from the ones below; the pre-restructure package is 
 | Layer | Contents |
 |---|---|
 | `debug`, `context`, `results` | `debug()` on the debug logger (stdlib only); ContextVar plumbing (`BaseContext`, `ContextDict`, `ContextCollection`, ...); result dataclasses |
-| `event` | named contexts (`LogContext`, `CollectorState`, `ContextBlock`), `EventBlock`s, `Timer`, errors |
-| `collectors` | `hooks` (pluggy specs), `base` (base classes, both registries), `builtin` (`log_event`), `func_call` (`record_function_call`) |
-| `settings` | `DEFAULT_LOGGING`, `LoggerNames`, `DEFAULT_COLLECTORS`; `Settings` (frozen dataclass, `apply()`), the composition root |
+| `event` | named contexts (`LogContext`, `FuncCallContext`, `ResultContext`, `ContextBlock`), `EventBlock`s, `Timer`, errors |
+| `triggers` | namespaces, `BaseTrigger`, `TriggerFactory`, `@require_args`, `activate_trigger` |
+| `collectors` | `base` (one trigger base per recorder), `builtin` (`log_event`), `func_call` (`record_function_call`) |
+| `settings` | `DEFAULT_LOGGING`, `LoggerNames`, `DEFAULT_COLLECTORS`, the recorder namespaces; `Settings` (frozen dataclass, `apply()`), the composition root |
 | `recorder` | `record_event`, `log_event`, `record_function_call` |
 | `log`, `terminal`, `ui` | extras |
 
-## 4. Collector engine: own implementation vs. pluggy — open
+## 4. Collector engine: own implementation vs. pluggy — decided: own trigger system (2026-11-26)
+
+The collectors were built on pluggy first and now run on the package's own trigger system
+([trigger_idea.md](trigger_idea.md)); pluggy and phx-class-registry are no longer dependencies.
+
+- Each recorder has a namespace (`log_event_trigger`, `func_call_trigger`, `result_trigger` in `settings`) with the
+  phases `on_create`, `on_exception` and `on_finish`. A collector is a trigger in it.
+- Its `order` is read from the active `Settings` (`collectors`, ...): only the listed classes run, in that order,
+  with `try_first` / `try_last` kept. Each order is resolved once.
+- Per-call state comes from a `TriggerFactory`, whose instances live for one activation, so nested calls keep their
+  own (`TimingCollector`, `ResourceCollector`). The `CollectorState` contexts went away.
+- A collector takes only the arguments it names with `@require_args`; a raising one lands in `trigger_errors` of
+  its recorder's event (was `hook_errors`).
+
+The research below led to pluggy at the time:
 
 Found while researching whether the collector design already exists (2026-10-24).
 

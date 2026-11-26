@@ -234,48 +234,31 @@ result.dump()  # JSON data for the wide event
 ### Collectors
 
 Collectors add data to the wide event automatically, without the code under observation calling them.
-They follow the same principle as in django-wide-events.
+They follow the same principle as in django-wide-events, and run on the trigger system
+([trigger_idea.md](trigger_idea.md)).
 
-A `Collector` subclass implements the hook phases it cares about from `CollectorHooks`:
-
-- `on_create`: when the event is opened
-- `on_exception`: when the observed code raises
-- `on_finish` / `on_finish_no_response`: when it finishes, with or without a result
-
-Only the phases a collector actually overrides are run. Inside a hook, `self.set(...)` merges fields into
-the current event. A failing hook never breaks the run; in django-wide-events it's recorded as a
-`HookErrorEvent` instead.
-
-The order within a phase can be changed with `HookPosition`. For example `Duration` runs first on
-`on_create` and last on `on_finish`, so its `duration_ms` covers every other hook:
+Each recorder starts three triggers in its namespace: `on_create` when the event is opened, `on_exception`
+when the observed code raises, and `on_finish` when it returns. A collector subclasses the base of its
+recorder, marks the phases it cares about and names the arguments it needs:
 
 ```python
-from wide_events.collectors import Change, CollectorHooks, Duration, HookPosition
+from wide_events.collectors import LoggingCollector
+from wide_events.settings import log_event_trigger
+from wide_events.triggers import require_args
 
-HookPosition(Duration, (
-    Change(CollectorHooks.on_create, 0),
-    Change(CollectorHooks.on_finish, -1),
-    Change(CollectorHooks.on_finish_no_response, -1),
-))
+class ModuleCollector(LoggingCollector):
+
+    @log_event_trigger
+    @require_args("func")
+    @classmethod
+    def on_create(cls, func):
+        cls.set(module=func.__module__)
 ```
 
-Built-in collectors register themselves with `builtin_collector`. Right now these are `Duration` and
-`Timestamp`.
+The phases pass `name`, `func`, `args` and `kwargs`, plus `result` on finish and `exception` on exception.
+`cls.set(...)` merges fields into the current event. A failing collector never breaks the run; it is
+recorded in the event as `trigger_errors`.
 
-> **Not final.** The hook signatures still take `request` and `response` from django-wide-events. The
-> lifecycle for a non-web execution still needs its own definition.
-
-#### Next step: collectors on pluggy
-
-The planned direction is to build the collectors on [pluggy](https://pluggy.readthedocs.io/), the plugin
-system behind pytest, instead of the own hook machinery. A working prototype is in
-[`prototypes/pluggy_collectors.py`](prototypes/pluggy_collectors.py):
-
-- each phase is a `@hookspec`, each collector method a `@hookimpl`
-- `tryfirst=True` / `trylast=True` replace `HookPosition`
-- `Duration` becomes one `wrapper=True` hook that runs around every other `on_finish`
-- `Collector.__init_subclass__` wraps each hook in a try/except, because pluggy itself stops at the first
-  raising hook; the error lands in the event as `hook_errors`
-
-Run it with `uv run --no-project --with pluggy python docs/prototypes/pluggy_collectors.py`. The
-trade-offs are in [DECISIONS.md](DECISIONS.md), decision 4.
+Only the collectors listed in `Settings` run, in that order (see [Settings](guide/settings.md)). A collector
+that needs state for one call, like the timer of `TimingCollector`, is created by a `TriggerFactory` for
+each call. Why the collectors left pluggy is in [DECISIONS.md](DECISIONS.md), decision 4.

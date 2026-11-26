@@ -17,8 +17,7 @@ Steps.set("c")
 ctx.drop()      # ['a', 'b', 'c']
 ```
 
-The package exports it for your own code. Its own contexts are `ContextDict`s, including
-`CollectorState`.
+The package exports it for your own code. Its own contexts are `ContextDict`s, such as `LogContext`.
 
 ## SingleValueContext
 
@@ -62,7 +61,7 @@ coll.drop()     # {'Event': {'a': 1}, 'Steps': ['s1']}
 ```
 
 This is what `record_event` in `wide_events.recorder` does for every decorated call. It opens a
-collection such as `[LogContext, CollectorState]`, runs the function and the collector hooks, drops the
+collection such as `[ResultContext, record_exec_active]`, runs the function and the collector triggers, drops the
 collection, and passes the entry of its main context to the handler that logs or merges it.
 
 A collection is not reusable across overlapping calls. `drop()` closes the contexts of the last `init()`
