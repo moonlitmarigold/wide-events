@@ -4,11 +4,11 @@ import pytest
 
 from wide_events import (BaseTrigger, ExceptionTrigger, TriggerFactory, TriggerRegister, activate_trigger,
                          require_args)
-from wide_events.event import LogContext
+from wide_events.event import LogContext, ResultContext
 from wide_events.recorder import ResultRecorder, record_result
 from wide_events.results import Status
 from wide_events.triggers import (ActiveTriggers, DuplicateTriggerClass, TriggerNotActive, TriggerWarning,
-                                  UnknownTriggerError)
+                                  UnknownTriggerClassError, UnknownTriggerError)
 
 
 class SampleError(ValueError):
@@ -527,3 +527,134 @@ def test_triggers_are_known_in_other_threads(ns):
 
     assert [statuses(result) for result in results] == [[("Tick.on_tick", Status.success)]]
 
+
+def test_order_selects_and_orders_the_trigger_classes():
+    order = ["Second"]
+    ns = TriggerRegister.new_uuid_namespace(order=lambda: order)
+
+    class First(BaseTrigger):
+        @ns
+        @staticmethod
+        def on_tick():
+            ...
+
+    class Second(BaseTrigger):
+        @ns
+        @staticmethod
+        def on_tick():
+            ...
+
+    class Last(BaseTrigger):
+        @ns(try_last=True)
+        @staticmethod
+        def on_tick():
+            ...
+
+    def run():
+        with activate_trigger(ns):
+            return [name for name, _ in statuses(TriggerRegister.start_trigger(ns, "on_tick"))]
+
+    only_second = run()
+    order[:] = ["Last", "Second", "First"]
+    # try_last still holds inside the order
+    reordered = run()
+
+    assert (only_second, reordered) == (
+        ["Second.on_tick"], ["Second.on_tick", "First.on_tick", "Last.on_tick"]
+    )
+
+
+def test_order_with_an_unknown_class_raises_with_the_known_ones():
+    ns = TriggerRegister.new_uuid_namespace(order=("Known", "Nope"))
+
+    class Known(BaseTrigger):
+        @ns
+        @staticmethod
+        def on_tick():
+            ...
+
+    with activate_trigger(ns), pytest.raises(UnknownTriggerClassError, match=r"\['Nope'\].*\['Known'\]"):
+        TriggerRegister.start_trigger(ns, "on_tick")
+
+
+def test_order_names_the_trigger_class_of_a_factory():
+    ns = TriggerRegister.new_uuid_namespace(order=("Made",))
+
+    class Made(BaseTrigger):
+        def on_tick(self):
+            ...
+
+    class MadeFactory(TriggerFactory):
+        sub_triggers = ("on_tick",)
+        resulting_class = Made
+        register = ns
+
+        def create(self):
+            return Made()
+
+    with activate_trigger(ns):
+        assert statuses(TriggerRegister.start_trigger(ns, "on_tick")) == [("Made.on_tick", Status.success)]
+    assert ns.triggers.trigger_classes() == ["Made"]
+
+
+def test_declared_trigger_names_reject_others_and_start_empty():
+    ns = TriggerRegister.new_uuid_namespace(trigger_names=("on_create", "on_finish"))
+
+    with pytest.raises(UnknownTriggerError, match=r"'on_finsh'.*\['on_create', 'on_finish'\]"):
+        class Typo(BaseTrigger):
+            @ns
+            @staticmethod
+            def on_finsh():
+                ...
+
+    with activate_trigger(ns):
+        assert TriggerRegister.start_trigger(ns, "on_create").num == 0
+
+
+def test_existing_namespace_rejects_new_options(ns):
+    with pytest.raises(ValueError, match="already exists"):
+        TriggerRegister.new_namespace(ns.name, order=("A",))
+
+
+def test_namespace_without_record_checks_stays_out_of_the_result():
+    recorded = TriggerRegister.new_uuid_namespace()
+    silent = TriggerRegister.new_uuid_namespace(record_checks=False)
+
+    class Loud(BaseTrigger):
+        @recorded
+        @staticmethod
+        def on_tick():
+            ...
+
+    class Quiet(BaseTrigger):
+        @silent
+        @staticmethod
+        def on_tick():
+            ...
+
+    @record_result
+    def job():
+        with ResultRecorder.with_record_checks(), activate_trigger(recorded), activate_trigger(silent):
+            TriggerRegister.start_trigger(recorded, "on_tick")
+            TriggerRegister.start_trigger(silent, "on_tick")
+
+    _, result = job()
+
+    assert [statuses(check) for check in result.checks] == [[("Loud.on_tick", Status.success)]]
+
+
+def test_raising_trigger_lands_in_its_error_context(ns):
+    class Broken(BaseTrigger):
+        error_context = ResultContext
+
+        @ns
+        @staticmethod
+        def on_tick():
+            raise RuntimeError("disk gone")
+
+    log, results = LogContext.init(), ResultContext.init()
+    with activate_trigger(ns):
+        TriggerRegister.start_trigger(ns, "on_tick")
+    result_fields, event = results.drop(), log.drop()
+
+    assert ("trigger_errors" in event, result_fields["trigger_errors"][0]["name"]) == (False, "Broken.on_tick")

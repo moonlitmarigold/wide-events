@@ -48,3 +48,14 @@ class DuplicateTriggerClass(ValueError):
             f"({registered.__module__}.{registered.__qualname__}); {incoming.__module__}.{incoming.__qualname__} "
             f"needs another class name, as the class name is the trigger's id."
         )
+
+
+class UnknownTriggerClassError(ValueError):
+
+    def __init__(self, namespace:str, names:Iterable[str], known:Iterable[str]):
+        self.namespace = namespace
+        self.names = list(names)
+        super().__init__(
+            f"The order of namespace {namespace!r} lists {self.names}, which are no trigger classes in it. "
+            f"Known trigger classes: {sorted(known)}. A trigger class registers when its module is imported."
+        )

@@ -3,13 +3,14 @@ import logging
 import warnings
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any
+from typing import Any, Callable, Sequence
 
 from ..context import ContextDict
 from ..context.ids import uuid4_hex
-from ..event import LogContext, Result, ResultContext, record_checks_active
+from ..event import Result, ResultContext, record_checks_active
 from ..results import MultiCheckResult, SingleCheckResult
-from .errors import DuplicateTriggerClass, TriggerNotActive, TriggerWarning, UnknownNamespaceError, UnknownTriggerError
+from .errors import (DuplicateTriggerClass, TriggerNotActive, TriggerWarning, UnknownNamespaceError,
+                     UnknownTriggerClassError, UnknownTriggerError)
 
 logger = logging.getLogger(__name__)
 
@@ -151,8 +152,9 @@ class TriggerEntry:
             getattr(target, self.func_name)(**{arg: kwargs[arg] for arg in args})
         except Exception as exc:
             result = SingleCheckResult.from_exception(self.name, exc)
-            if LogContext.is_init():
-                LogContext.update({"trigger_errors": [result.dump()]}, append_lists=True)
+            error_context = self.trigger_cls.error_context
+            if error_context.is_init():
+                error_context.update({"trigger_errors": [result.dump()]}, append_lists=True)
             return result
         return SingleCheckResult.success(self.name)
 
@@ -169,30 +171,47 @@ class TriggerEntry:
         }
 
 
+# the trigger class names that run, in this order; None runs every trigger class of the namespace
+Order = tuple[str, ...] | None
+
+
 @dataclass
 class TriggerSlot:
 
     triggers: list[TriggerEntry] = field(default_factory=list)
     factory_classes: dict[str, type] = field(default_factory=dict)
-    resolved_order: tuple[int, ...] | None = None
+    # {order: indices into triggers}, resolved the first time a start uses that order
+    resolved: dict[Order, tuple[int, ...]] = field(default_factory=dict)
 
     def add(self, entry:TriggerEntry):
         self.triggers.append(entry)
         if entry.factory is not None:
             self.factory_classes[entry.factory.__name__] = entry.factory
 
-    def resolve(self):
-        # sorted() is stable: triggers with the same position keep their registration order
-        self.resolved_order = tuple(sorted(range(len(self.triggers)), key=lambda i: self.triggers[i].position))
+    def resolve(self, order:Order):
+        indices = range(len(self.triggers))
+        if order is None:
+            # sorted() is stable: triggers with the same position keep their registration order
+            self.resolved[order] = tuple(sorted(indices, key=lambda i: self.triggers[i].position))
+            return
+        rank = {name: index for index, name in enumerate(order)}
+        listed = [i for i in indices if self.triggers[i].trigger_cls.__name__ in rank]
+        # the position first, so try_first / try_last still hold inside the order
+        self.resolved[order] = tuple(
+            sorted(listed, key=lambda i: (self.triggers[i].position, rank[self.triggers[i].trigger_cls.__name__]))
+        )
 
-    def ordered(self) -> list[TriggerEntry]:
-        return [self.triggers[i] for i in self.resolved_order]
+    def ordered(self, order:Order) -> list[TriggerEntry]:
+        return [self.triggers[i] for i in self.resolved[order]]
 
     def dump(self) -> dict[str, Any]:
         return {
             "triggers": [entry.dump() for entry in self.triggers],
             "factory_classes": {name: f"{cls.__module__}.{cls.__qualname__}" for name, cls in self.factory_classes.items()},
-            "resolved_order": list(self.resolved_order) if self.resolved_order is not None else None,
+            "resolved_orders": [
+                {"order": list(order) if order is not None else None, "indices": list(indices)}
+                for order, indices in self.resolved.items()
+            ],
         }
 
 
@@ -200,11 +219,24 @@ class TriggerSlot:
 class NamespaceTriggers:
 
     name: str
+    # the trigger class names that run, in this order, or a callable that returns them on each start (e.g. from the
+    # active Settings); None runs every trigger class
+    order: Sequence[str] | Callable[[], Sequence[str]] | None = None
+    # the trigger names the namespace accepts, so a typo fails at registration; empty accepts any
+    trigger_names: tuple[str, ...] = ()
+    # write each start's MultiCheckResult to `checks` of the ResultContext while check recording is on
+    record_checks: bool = True
     slots: dict[str, TriggerSlot] = field(default_factory=dict)
     classes: dict[str, type] = field(default_factory=dict)
     locked: bool = False
 
+    def __post_init__(self):
+        for trigger_name in self.trigger_names:
+            self.slots.setdefault(trigger_name, TriggerSlot())
+
     def add(self, trigger_name:str, entry:TriggerEntry):
+        if self.trigger_names and trigger_name not in self.trigger_names:
+            raise UnknownTriggerError(self.name, trigger_name, self.trigger_names)
         if self.locked:
             # a warning, not an error: a stray import after the first start only adds triggers nobody planned for
             warnings.warn(
@@ -223,10 +255,31 @@ class NamespaceTriggers:
         if registered is not cls:
             raise DuplicateTriggerClass(self.name, cls.__name__, registered, cls)
 
-    def resolve(self):
-        for slot in self.slots.values():
-            slot.resolve()
+    # the names an order can list: the trigger classes, not the factories that create them
+    def trigger_classes(self) -> list[str]:
+        return list(dict.fromkeys(entry.trigger_cls.__name__ for slot in self.slots.values() for entry in slot.triggers))
+
+    def current_order(self) -> Order:
+        order = self.order() if callable(self.order) else self.order
+        return None if order is None else tuple(order)
+
+    def check_order(self, order:Order):
+        if order is None:
+            return
+        known = self.trigger_classes()
+        unknown = [name for name in order if name not in known]
+        if unknown:
+            raise UnknownTriggerClassError(self.name, unknown, known)
+
+    # the first start locks the namespace; each new order is checked and resolved once
+    def entries(self, trigger_name:str) -> list[TriggerEntry]:
+        slot = self.slot(trigger_name)
         self.locked = True
+        order = self.current_order()
+        if order not in slot.resolved:
+            self.check_order(order)
+            slot.resolve(order)
+        return slot.ordered(order)
 
     def slot(self, trigger_name:str) -> TriggerSlot:
         if trigger_name not in self.slots:
@@ -258,15 +311,25 @@ class TriggerRegister:
         return TRIGGER_REGISTRY
 
     @classmethod
-    def new_namespace(cls, name:str) -> TriggerNamespace:
+    def new_namespace(cls, name:str, *, order:Sequence[str] | Callable[[], Sequence[str]] | None = None,
+                      trigger_names:Sequence[str] = (), record_checks:bool = True) -> TriggerNamespace:
         if not isinstance(name, str) or not name:
             raise ValueError(f"A trigger namespace needs a non-empty str name (got {name!r}).")
-        cls.registry().setdefault(name, NamespaceTriggers(name))
+        if isinstance(order, str) or isinstance(trigger_names, str):
+            raise TypeError(f"order and trigger_names of namespace {name!r} must be sequences of names, not a str.")
+        registry = cls.registry()
+        options = (order, tuple(trigger_names), record_checks)
+        if name not in registry:
+            registry[name] = NamespaceTriggers(name, *options)
+        elif options != (None, (), True):
+            raise ValueError(
+                f"Namespace {name!r} already exists; its options are set by the new_namespace call that creates it."
+            )
         return TriggerNamespace(name)
 
     @classmethod
-    def new_uuid_namespace(cls) -> TriggerNamespace:
-        return cls.new_namespace(uuid4_hex())
+    def new_uuid_namespace(cls, **options) -> TriggerNamespace:
+        return cls.new_namespace(uuid4_hex(), **options)
 
     @classmethod
     def namespace_triggers(cls, name:str) -> NamespaceTriggers:
@@ -281,12 +344,10 @@ class TriggerRegister:
         active = ActiveTriggers.get()
         if active is None or namespace.name not in active:
             raise TriggerNotActive(namespace.name)
-        if not triggers.locked:
-            triggers.resolve()
-        entries = triggers.slot(trigger_name).ordered()
+        entries = triggers.entries(trigger_name)
         results = [entry.run(kwargs, active[namespace.name]) for entry in entries]
         result = MultiCheckResult.count(entries, results)
-        if record_checks_active.get() and ResultContext.is_init():
+        if triggers.record_checks and record_checks_active.get() and ResultContext.is_init():
             Result.set(checks=[result])
         return result
 

@@ -2,6 +2,8 @@ import inspect
 from abc import ABC, abstractmethod
 from typing import Callable, ClassVar, Iterator
 
+from ..context import ContextDict
+from ..event import LogContext
 from .registry import TriggerEntry, TriggerMark, TriggerNamespace, require_args
 
 _STATIC = (staticmethod, classmethod)
@@ -12,6 +14,8 @@ _STATIC = (staticmethod, classmethod)
 # argument fails the trigger.
 class BaseTrigger:
 
+    # where a raising trigger is appended as `trigger_errors`, if that context is open
+    error_context: ClassVar[type[ContextDict]] = LogContext
     # the fallback condition for every trigger of the class without its own `condition_{trigger_name}`
     condition: ClassVar[Callable | None] = None
     abstract: ClassVar[bool] = True
