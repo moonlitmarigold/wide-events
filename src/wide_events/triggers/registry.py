@@ -16,8 +16,9 @@ logger = logging.getLogger(__name__)
 MARKS_ATTR = "__trigger_marks__"
 ARGS_ATTR = "__trigger_args__"
 
-# {namespace name: NamespaceTriggers}; filled at import time, when the trigger classes are defined
-TriggerContext = ContextDict.new("trigger_context")
+# {namespace name: NamespaceTriggers}; filled at import time, when the trigger classes are defined. A plain dict, not
+# a context: a ContextVar starts empty in every new thread, so no trigger would be known there
+TRIGGER_REGISTRY: dict[str, "NamespaceTriggers"] = {}
 # {namespace name: {factory class name: created trigger}} for each namespace whose activation is running
 ActiveTriggers = ContextDict.new("active_triggers")
 
@@ -254,10 +255,7 @@ class TriggerRegister:
 
     @staticmethod
     def registry() -> dict[str, NamespaceTriggers]:
-        if not TriggerContext.is_init():
-            # never dropped: the registry lives as long as the context it was opened in
-            TriggerContext.init()
-        return TriggerContext.get()
+        return TRIGGER_REGISTRY
 
     @classmethod
     def new_namespace(cls, name:str) -> TriggerNamespace:

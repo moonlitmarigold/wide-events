@@ -468,3 +468,25 @@ def test_require_args_rejects_invalid_names(names, error):
     with pytest.raises(error):
         require_args(*names)
 
+
+def test_triggers_are_known_in_other_threads(ns):
+    import threading
+
+    class Tick(BaseTrigger):
+        @ns
+        @staticmethod
+        def on_tick():
+            ...
+
+    results = []
+
+    def worker():
+        with activate_trigger(ns):
+            results.append(TriggerRegister.start_trigger(ns, "on_tick"))
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+
+    assert [statuses(result) for result in results] == [[("Tick.on_tick", Status.success)]]
+
