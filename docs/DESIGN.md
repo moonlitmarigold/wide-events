@@ -184,27 +184,25 @@ with block.timer("s3_fetch"):
 
 ### Simpler logging config
 
-A logging setup that feeds directly into stdlib `logging`, so the app's own loggers and third-party ones
-end up in the same handlers. An app subclasses `LogConfig`, picks its handlers and calls `configure()`
-once:
+A logging setup that feeds directly into stdlib `logging`, so the app's own loggers and third-party ones end up in
+the same handlers. It is a plain `logging.config.dictConfig` dict, the format Django's `LOGGING` setting uses:
+`DEFAULT_LOGGING` ships the defaults, and an app copies it and changes what differs.
 
 ```python
-from pathlib import Path
+from copy import deepcopy
 
-from wide_events.log import ConsoleLogHandler, FileLogHandler, LogConfig
+from wide_events import DEFAULT_LOGGING, Settings
 
+config = deepcopy(DEFAULT_LOGGING)
+config["handlers"]["file"]["filename"] = "logs/app.log"
 
-class AppFileLog(FileLogHandler):
-    path = Path("logs/app.log")
-
-
-class AppLogConfig(LogConfig):
-    name = "myapp"
-    handlers = (ConsoleLogHandler, AppFileLog)
-
-
-AppLogConfig.configure()
+Settings(logging=config).apply()
 ```
+
+Events go to a JSON file, one line each; the console only shows warnings and errors. New logging features are built
+as classes the dict can reference (formatters, filters, handlers), not as setup code. The handlers and loggers are
+described in the [Settings guide](guide/settings.md#logging), the decision in [DECISIONS.md](DECISIONS.md),
+decision 5.
 
 The terminal GUI (`wide_events.ui`) already exists from termlog and shares the same rich `Console` (`Terminal.console`) as
 the log lines, so log output never overwrites it:

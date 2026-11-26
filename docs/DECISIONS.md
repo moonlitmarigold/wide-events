@@ -2,8 +2,9 @@
 
 Decisions that have to be made before the first PyPI release. Each one is **open** until it is answered here.
 
-## 1. License — open
+## 1. License — decided (2026-11-26): keep GPL-3.0
 
+- Kept the GPL-3.0 of the `LICENSE` file.
 - django-wide-events is GPL-3.0-or-later. termlog and execflow have no license.
 - All three are my own code, so the merged package can use any license.
 - Note: GPL makes every project that imports the package GPL too. MIT or Apache-2.0 is the usual choice for a
@@ -88,6 +89,15 @@ Found while researching whether the collector design already exists (2026-10-24)
   the middleware. Event, blocks and emit stay as they are.
 - OpenTelemetry was checked too and is not a fit for collectors: `SpanProcessor.on_end` gets a read-only span,
   and tail sampling isn't in the Python SDK. It stays a possible export target later.
+
+## 5. Logging config: structlog vs. stdlib `dictConfig` — decided (2026-10-30): `dictConfig`
+
+- The first version configured structlog through a `LogConfig` class with handler classes.
+- structlog was hard to follow, and Django's `LOGGING` setting is a format I already know.
+- Decided: a stdlib `dictConfig` dict, `DEFAULT_LOGGING`, with python-json-logger for the event file and rich's
+  `RichHandler` on the console, both in the `log` extra. The structlog extra was dropped on 2026-11-07.
+- Open: the event sits under `"event"` in the JSON line. The flat shape of django-wide-events would need a
+  formatter subclass.
 
 ## Also noted
 
