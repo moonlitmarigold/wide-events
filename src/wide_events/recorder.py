@@ -144,7 +144,7 @@ class MaskRecordEvent:
                             mask.result_handler(*mask.result_handler_args))
 
     def with_logger_name(self, logger_name:str):
-        return self.__call__(result_handler_args=(logging.getLogger(logger_name)))
+        return self.__call__(result_handler_args=(logging.getLogger(logger_name),))
 
 
 # TODO: Custom LoggerName with wrapper

@@ -138,3 +138,23 @@ def test_default_collectors_run(events):
     [event] = events
     assert {"event_id", "duration_ms", "started_at", "finished_at", "outcome"} <= event.keys()
 
+
+def plain_job():
+    LogEvent.set(step="job")
+
+
+def test_with_logger_name_logs_on_that_logger():
+    from wide_events.recorder import LogEventClass
+
+    logger = logging.getLogger("app.events")
+    handler, level = Collect(), logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    try:
+        LogEventClass.with_logger_name("app.events")(plain_job)()
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+
+    [event] = handler.events
+    assert event["step"] == "job"
