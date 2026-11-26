@@ -1,16 +1,12 @@
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum
-from functools import cached_property
 from logging.config import dictConfig
 from typing import ClassVar
 
-import pluggy
-
 from .debug import DEFAULT_DEBUG_LOGGER, use_logger
-from .collectors import (FUNCCALL_COLLECTORS, FuncCallCollector, LOGGING_COLLECTORS, LoggingCollector,
-                         RecordResultCollector, RESULT_COLLECTORS)
 from .event import EventBlock, SampleLogEvent
+from .triggers import TriggerRegister
 
 
 class LoggerNames(StrEnum):
@@ -88,8 +84,8 @@ DEFAULT_LOGGING = {
     "root": {"handlers": ["console"], "level": "INFO"},
 }
 
-# The composition root of `log_event`: only the collectors named here run. pluggy calls the hooks in reverse order
-# of registration, so the last one listed runs first.
+# The composition root of `log_event`: only the collectors named here run, in this order (a try_first / try_last
+# trigger keeps its position). A collector is named by its class name, also when a factory creates it.
 DEFAULT_COLLECTORS = (
     "ExceptionCollector",
     "TimingCollector",
@@ -118,9 +114,10 @@ class Settings:
     Input: `Settings(collectors=(*DEFAULT_COLLECTORS, "MyCollector"), logging=my_logging).apply()`
 
     Attributes:
-        collectors: Keys of `LOGGING_COLLECTORS` that `log_event` runs, e.g. `"TimingCollector"`.
-        func_call_collectors: Keys of `FUNCCALL_COLLECTORS` that `record_function_call` runs.
-        result_collectors: Keys of `RESULT_COLLECTORS` that `record_result` runs.
+        collectors: Class names of the `log_event_trigger` collectors that `log_event` runs, in order, e.g.
+            `"TimingCollector"`.
+        func_call_collectors: The same for `func_call_trigger` and `record_function_call`.
+        result_collectors: The same for `result_trigger` and `record_result`.
         event_block: The block behind `LogEvent`. Not read yet: `LogEvent` is still bound at import.
         logging: Passed to `dictConfig` by `apply()`; None leaves logging to the app.
         debug: `apply()` adds the debug logger at DEBUG on the `debug` handler, so `debug.debug()` shows.
@@ -141,13 +138,14 @@ class Settings:
     _active: ClassVar["Settings | None"] = None
 
     def __post_init__(self):
-        for field_name, registry in (("collectors", LOGGING_COLLECTORS),
-                                     ("func_call_collectors", FUNCCALL_COLLECTORS),
-                                     ("result_collectors", RESULT_COLLECTORS)):
-            unknown = [name for name in getattr(self, field_name) if name not in registry]
+        for field_name, namespace in (("collectors", log_event_trigger),
+                                      ("func_call_collectors", func_call_trigger),
+                                      ("result_collectors", result_trigger)):
+            registered = namespace.triggers.trigger_classes()
+            unknown = [name for name in getattr(self, field_name) if name not in registered]
             if unknown:
                 raise ValueError(
-                    f"Unknown {field_name} {unknown}. Registered: {list(registry.keys())}. "
+                    f"Unknown {field_name} {unknown}. Registered: {registered}. "
                     f"A collector registers when its module is imported, so import it before building the settings."
                 )
         if not (isinstance(self.event_block, type) and issubclass(self.event_block, EventBlock)):
@@ -190,19 +188,23 @@ class Settings:
             Settings._active = Settings()
         return Settings._active
 
-    @cached_property
-    def plugin_manager(self) -> pluggy.PluginManager:
-        """The `PluginManager` of `collectors`, built on first access and kept for this instance."""
-        return LoggingCollector.build_pm(self.collectors)
 
-    @cached_property
-    def func_call_plugin_manager(self) -> pluggy.PluginManager:
-        """The `PluginManager` of `func_call_collectors`, built on first access and kept for this instance."""
-        return FuncCallCollector.build_funccall_pm(self.func_call_collectors)
+# The phases `record_event` starts; each trigger takes what it needs of name, func, args, kwargs and, on finish the
+# result, on exception the exception, through @require_args.
+RECORD_PHASES = ("on_create", "on_exception", "on_finish")
 
-    @cached_property
-    def result_plugin_manager(self) -> pluggy.PluginManager:
-        """The `PluginManager` of `result_collectors`, built on first access and kept for this instance."""
-        return RecordResultCollector.build_result_pm(self.result_collectors)
+# The namespaces the collectors register in. The order is read from the active settings on each start, so a new
+# `apply()` takes effect on the next call; each order is resolved once. Trigger runs are no checks of the result.
+log_event_trigger = TriggerRegister.new_namespace(
+    "log_event", order=lambda: Settings.active().collectors, trigger_names=RECORD_PHASES, record_checks=False,
+)
+func_call_trigger = TriggerRegister.new_namespace(
+    "func_call", order=lambda: Settings.active().func_call_collectors, trigger_names=RECORD_PHASES,
+    record_checks=False,
+)
+result_trigger = TriggerRegister.new_namespace(
+    "record_result", order=lambda: Settings.active().result_collectors, trigger_names=RECORD_PHASES,
+    record_checks=False,
+)
 
 # TODO: The text on the json debug doesnt take up as much space as the other lines -> very unreadable

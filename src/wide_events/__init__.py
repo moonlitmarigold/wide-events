@@ -6,6 +6,8 @@ from .event import (BlockAlreadyAttached, ContextBlock, EventBlock, StatefulEven
 from .checks import Checks, InlineCheck
 from .results import MultiCheckResult, SingleCheckResult, Status
 from .settings import DEFAULT_COLLECTORS, DEFAULT_LOGGING, LoggerNames, Settings
+# registers the built-in collectors in the namespaces of `settings`, before any event starts them
+from . import collectors
 from .recorder import log_event
 from .triggers import BaseTrigger, ExceptionTrigger, TriggerFactory, TriggerRegister, activate_trigger, require_args
 

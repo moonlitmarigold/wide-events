@@ -6,6 +6,7 @@ from typing import ClassVar
 from wide_events.context import ContextCollection
 from wide_events.recorder import log_event
 from wide_events.collectors import *
+from wide_events.settings import log_event_trigger
 from copy import deepcopy
 from wide_events.settings import DEFAULT_LOGGING, LoggerNames
 import logging
@@ -54,13 +55,13 @@ def test_log_event():
     logging.config.dictConfig(_logging)
     res = sample_func()
 
-    print([x for x in LOGGING_COLLECTORS.values()])
+    print(log_event_trigger.triggers.trigger_classes())
 
     assert res == 1
 
 class TestHook(LoggingCollector):
-    name = "hook_name"
 
-    @logging_hookimpl
-    def on_create(self, name, func, args, kwargs):
+    @log_event_trigger
+    @classmethod
+    def on_create(cls):
         print('test')

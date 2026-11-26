@@ -11,20 +11,20 @@ from typing import ClassVar
 
 from ..event import Result, record_exec_active
 from ..results import ExecResult, Status
+from ..settings import func_call_trigger
+from ..triggers import TriggerFactory, require_args
 from .base import FuncCallCollector
-from .hooks import func_call_hookimpl
 
 
 class EnvironmentCollector(FuncCallCollector):
     """Writes `environment: {host, python, pid}` on create."""
 
-    name = "EnvironmentCollector"
-
-    @func_call_hookimpl
-    def on_create(self, name, func, args, kwargs):
+    @func_call_trigger
+    @classmethod
+    def on_create(cls):
         # pid is read per call: it changes in a forked worker, the rest does not
         # TODO: service, version and env, once the config library exists
-        self.set(environment={**self.static_environment(), "pid": os.getpid()})
+        cls.set(environment={**cls.static_environment(), "pid": os.getpid()})
 
     @staticmethod
     @cache
@@ -41,70 +41,80 @@ class ArgumentsCollector(FuncCallCollector):
     api_key: "[REDACTED]", monkey: 3, obj: "object"}`.
     """
 
-    name = "ArgumentsCollector"
-
     redact: ClassVar[frozenset[str]] = frozenset(
         {"password", "passwd", "secret", "token", "key", "auth", "authorization", "credential"}
     )
     scalar_types: ClassVar[tuple[type, ...]] = (str, int, float, bool)
     skip_params: ClassVar[frozenset[str]] = frozenset({"self", "cls"})
 
-    @func_call_hookimpl
-    def on_create(self, name, func, args, kwargs):
+    @func_call_trigger
+    @require_args("func", "args", "kwargs")
+    @classmethod
+    def on_create(cls, func, args, kwargs):
         bound = inspect.signature(func).bind(*args, **kwargs)
         bound.apply_defaults()
-        self.set(args={
-            param: self.summarize(param, value)
+        cls.set(args={
+            param: cls.summarize(param, value)
             for param, value in bound.arguments.items()
-            if param not in self.skip_params
+            if param not in cls.skip_params
         })
 
-    def summarize(self, param:str, value):
+    @classmethod
+    def summarize(cls, param:str, value):
         """The value to record for `param`: `"[REDACTED]"` for a sensitive name, the value itself for a scalar,
         otherwise only its type name."""
-        if self.is_sensitive(param):
+        if cls.is_sensitive(param):
             return "[REDACTED]"
-        if value is None or isinstance(value, self.scalar_types):
+        if value is None or isinstance(value, cls.scalar_types):
             return value
         return type(value).__qualname__
 
-    def is_sensitive(self, param:str) -> bool:
+    @classmethod
+    def is_sensitive(cls, param:str) -> bool:
         """Whether a word of `param`, singular or plural, is in `redact`.
 
         Input: `api_key`, `apiKey`, `auth_tokens` -> True; `monkey`, `keyboard`, `author` -> False
         """
         # whole words, not substrings: "key" in "monkey" redacted harmless arguments
         words = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", param).lower().split("_")
-        return any(word.removesuffix("s") in self.redact for word in words)
+        return any(word.removesuffix("s") in cls.redact for word in words)
 
 
 class ResourceCollector(FuncCallCollector):
     """Writes `resources: {cpu_ms, max_rss, thread}` on finish or exception, with `cpu_ms` the thread's CPU time
-    since `on_create`."""
+    since `on_create`. Created by `ResourceCollectorFactory` once per call, so `cpu_start` is its own."""
 
-    name = "ResourceCollector"
+    def __init__(self):
+        self.cpu_start: float | None = None
 
-    @func_call_hookimpl
-    def on_create(self, name, func, args, kwargs):
+    def on_create(self):
         # thread_time, not process_time: other threads' CPU would be counted against this call
-        self.state["cpu_start"] = time.thread_time()
+        self.cpu_start = time.thread_time()
 
-    @func_call_hookimpl
-    def on_finish(self, name, func, args, kwargs, result):
+    def on_finish(self):
         self.save_usage()
 
-    @func_call_hookimpl
-    def on_exception(self, name, func, args, kwargs, exception):
+    def on_exception(self):
         self.save_usage()
 
     def save_usage(self):
-        """Write `resources` from the CPU start in `state["cpu_start"]` and the current `getrusage`."""
+        """Write `resources` from `cpu_start` and the current `getrusage`."""
         self.set(resources={
-            "cpu_ms": round((time.thread_time() - self.state["cpu_start"]) * 1000, 2),
+            "cpu_ms": round((time.thread_time() - self.cpu_start) * 1000, 2),
             # the process's peak so far, not this call's; KB on Linux, bytes on macOS
             "max_rss": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
             "thread": threading.current_thread().name,
         })
+
+
+class ResourceCollectorFactory(TriggerFactory):
+
+    sub_triggers = ("on_create", "on_finish", "on_exception")
+    resulting_class = ResourceCollector
+    register = func_call_trigger
+
+    def create(self):
+        return ResourceCollector()
 
 
 class ExecResultCollector(FuncCallCollector):
@@ -116,15 +126,17 @@ class ExecResultCollector(FuncCallCollector):
     nothing, so it is safe among the default collectors.
     """
 
-    name = "ExecResultCollector"
+    @func_call_trigger
+    @require_args("name")
+    @classmethod
+    def on_finish(cls, name):
+        cls.record(ExecResult(name, Status.success, None, None))
 
-    @func_call_hookimpl
-    def on_finish(self, name, func, args, kwargs, result):
-        self.record(ExecResult(name, Status.success, None, None))
-
-    @func_call_hookimpl
-    def on_exception(self, name, func, args, kwargs, exception):
-        self.record(ExecResult.from_exception(name, exception))
+    @func_call_trigger
+    @require_args("name", "exception")
+    @classmethod
+    def on_exception(cls, name, exception):
+        cls.record(ExecResult.from_exception(name, exception))
 
     @staticmethod
     def record(exec_result:ExecResult):

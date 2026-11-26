@@ -16,14 +16,10 @@ class ContextNames(StrEnum):
 LogContext = ContextDict.new(ContextNames.log_context)
 #ResultContext = ContextDict.new("results") Results later
 
-CollectorState = ContextDict.new("collector_state")
-
-# the same pair for `record_function_call`, so its fields and collector state never mix with the `log_event` ones
+# its own context for `record_function_call`, so its fields never mix with the `log_event` ones
 FuncCallContext = ContextDict.new(ContextNames.func_call_context)
-FuncCallState = ContextDict.new("func_call_state")
 
 ResultContext = ContextDict.new(ContextNames.result_context)
-ResultState = ContextDict.new("result_state")
 record_checks_active = SingleValueContext.new("result_checks_active", default=False)
 record_exec_active = SingleValueContext.new("record_exec_active", default=False)
 # "" rather than None: a context whose value is None counts as not open, so `set()` would raise

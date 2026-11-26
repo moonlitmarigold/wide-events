@@ -4,8 +4,9 @@ from wide_events.recorder import record_function_call, record_result, ResultReco
 from wide_events.checks import Checks, InlineCheck
 import pytest
 from pytest import fixture
-from wide_events.collectors import RecordResultCollector, result_hookimpl
-from wide_events.settings import Settings
+from wide_events.collectors import RecordResultCollector
+from wide_events.settings import Settings, result_trigger
+from wide_events.triggers import require_args
 from wide_events.event.contexts import ResultContext
 
 @fixture()
@@ -192,11 +193,12 @@ def test_new_step_rejects_an_empty_name():
 
 
 class DurationResultCollector(RecordResultCollector):
-    name = "DurationResultCollector"
 
-    @result_hookimpl
-    def on_finish(self, name, func, args, kwargs, result):
-        self.set(recorded_by=name)
+    @result_trigger
+    @require_args("name")
+    @classmethod
+    def on_finish(cls, name):
+        cls.set(recorded_by=name)
 
 
 def test_result_collectors_write_into_meta(monkeypatch):

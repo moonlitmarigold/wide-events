@@ -1,15 +1,16 @@
 from contextlib import contextmanager
 from functools import wraps
 import logging
-from typing import Callable, Any
-from dataclasses import dataclass, asdict
+from typing import Any
+from dataclasses import dataclass, replace
 
 from .context import BaseContext, ContextCollection, ContextDict, SingleValueContext
-from .event import CollectorState, ContextNames, FuncCallContext, FuncCallState, LogContext, ResultState, ResultContext
+from .event import ContextNames, FuncCallContext, LogContext, ResultContext
 from .event import record_exec_active, record_checks_active, record_current_active_step
-from .settings import LoggerNames, Settings
+from .settings import LoggerNames, func_call_trigger, log_event_trigger, result_trigger
 from .results import BaseMultiResult, MultiResult
 from .event import Result
+from .triggers import TriggerNamespace, TriggerRegister, activate_trigger
 
 from .debug import debug
 
@@ -84,13 +85,13 @@ class ResultHandler(BaseHandler):
             return None
 
 
-def record_event(_list_ctx:list[BaseContext], _pm:Callable, context_name:str, result_handler:BaseHandler):
-    """A `log_event`-style decorator that opens `_list_ctx` per call, runs the hooks of the plugin manager `_pm()`
-    returns, and emits the drop's `context_name` entry on `logger` (or merges it into the outer context of that
-    name).
+def record_event(_list_ctx:list[BaseContext], namespace:TriggerNamespace, context_name:str,
+                 result_handler:BaseHandler):
+    """A `log_event`-style decorator that opens `_list_ctx` per call, starts the `on_create`, `on_finish` or
+    `on_exception` triggers of `namespace`, and hands the drop's `context_name` entry to `result_handler`.
 
-    Input: `record_event([LogContext, CollectorState], lambda: Settings.active().plugin_manager,
-    ContextNames.log_context, logger)` -> `log_event`.
+    Input: `record_event([LogContext], log_event_trigger, ContextNames.log_context, LoggingHandler(logger))`
+    -> `log_event`. Each phase gets `name, func, args, kwargs`, plus `result` or `exception`.
     """
     contexts = {c.__name__: c for c in _list_ctx}
     if context_name not in contexts:
@@ -105,17 +106,19 @@ def record_event(_list_ctx:list[BaseContext], _pm:Callable, context_name:str, re
         @wraps(func)
         def wrapper(*args, **kwargs):
             _not_init = [c.__name__ for c in _list_ctx if not c.is_init()]
-            pm = _pm()
+            call = {"name": name, "func": func, "args": args, "kwargs": kwargs}
 
             ctx = ContextCollection(_list_ctx).init()
-
-            pm.hook.on_create(name=name, func=func, args=args, kwargs=kwargs)
             try:
-                result = func(*args, **kwargs)
-                pm.hook.on_finish(name=name, func=func, args=args, kwargs=kwargs, result=result)
-            except Exception as e:
-                pm.hook.on_exception(name=name, func=func, args=args, kwargs=kwargs, exception=e)
-                raise
+                # an activation per call, so a nested call's factory collectors (its timer) are its own
+                with activate_trigger(namespace):
+                    TriggerRegister.start_trigger(namespace, "on_create", **call)
+                    try:
+                        result = func(*args, **kwargs)
+                    except Exception as exc:
+                        TriggerRegister.start_trigger(namespace, "on_exception", **call, exception=exc)
+                        raise
+                    TriggerRegister.start_trigger(namespace, "on_finish", **call, result=result)
             finally:
                 context_result = ctx.drop().get(context_name)
                 # in `finally`, so a raising call is still handled: its event is the one carrying the exception
@@ -129,37 +132,33 @@ def record_event(_list_ctx:list[BaseContext], _pm:Callable, context_name:str, re
 class MaskRecordEvent:
 
     _list_ctx: list[BaseContext]
-    _pm: Callable
+    namespace: TriggerNamespace
     context_name: str
     result_handler: type[BaseHandler]
     result_handler_args: tuple
 
     def __call__(self, **kwargs):
-        args = {**{**asdict(self), **kwargs}}
-        args["result_handler"] = args["result_handler"](*args["result_handler_args"])
-        del args["result_handler_args"]
-        return record_event(**args)
+        # replace, not asdict: asdict would turn the namespace, a dataclass itself, into a plain dict
+        mask = replace(self, **kwargs)
+        return record_event(mask._list_ctx, mask.namespace, mask.context_name,
+                            mask.result_handler(*mask.result_handler_args))
 
     def with_logger_name(self, logger_name:str):
         return self.__call__(result_handler_args=(logging.getLogger(logger_name)))
 
 
 # TODO: Custom LoggerName with wrapper
-# a lambda, so each call reads the settings active then, not the ones at import
-LogEventClass = MaskRecordEvent([LogContext, CollectorState], lambda: Settings.active().plugin_manager,
-                         ContextNames.log_context, LoggingHandler, (logging.getLogger(LoggerNames.EVENT_LOGGER),))
+LogEventClass = MaskRecordEvent([LogContext], log_event_trigger, ContextNames.log_context, LoggingHandler,
+                                (logging.getLogger(LoggerNames.EVENT_LOGGER),))
 log_event = LogEventClass()
 
 # its own contexts, so a function call records apart from any `log_event` around it
-FuncCallEventClass = MaskRecordEvent([FuncCallContext, FuncCallState],
-                                    lambda: Settings.active().func_call_plugin_manager,
-                                    ContextNames.func_call_context, LoggingHandler, (logging.getLogger(LoggerNames.FUNC_CALL_LOGGER),))
+FuncCallEventClass = MaskRecordEvent([FuncCallContext], func_call_trigger, ContextNames.func_call_context,
+                                     LoggingHandler, (logging.getLogger(LoggerNames.FUNC_CALL_LOGGER),))
 record_function_call = FuncCallEventClass()
 
 # `record_function_call` whose calls inside a `log_event` land in that event's `function_calls`
-LogEventFuncCallEventClass = MaskRecordEvent([FuncCallContext, FuncCallState],
-                                             lambda: Settings.active().func_call_plugin_manager,
-                                             ContextNames.func_call_context,
+LogEventFuncCallEventClass = MaskRecordEvent([FuncCallContext], func_call_trigger, ContextNames.func_call_context,
                                              EventInjectingHandler, (logging.getLogger(LoggerNames.FUNC_CALL_LOGGER),))
 record_function_call_in_event = LogEventFuncCallEventClass()
 
@@ -203,6 +202,6 @@ class ResultRecorder:
         return switched_on(record_current_active_step, step)
 
 record_result = record_event(
-    [ResultContext, ResultState, record_exec_active, record_checks_active, record_current_active_step],
-    lambda: Settings.active().result_plugin_manager, ContextNames.result_context, ResultHandler(MultiResult)
+    [ResultContext, record_exec_active, record_checks_active, record_current_active_step],
+    result_trigger, ContextNames.result_context, ResultHandler(MultiResult)
 )

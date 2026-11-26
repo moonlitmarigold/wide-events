@@ -4,7 +4,7 @@ import pytest
 
 from wide_events.event import LogEvent
 from wide_events.recorder import log_event
-from wide_events.results import Status
+from wide_events.results import BaseResult, Status
 from wide_events.settings import DEFAULT_COLLECTORS, LoggerNames, Settings
 
 
@@ -46,6 +46,11 @@ def job():
     LogEvent.set(step="job")
 
 
+class BrokenResult(BaseResult):
+    def dump(self, _super:bool=True):
+        raise RuntimeError("cannot dump")
+
+
 def test_unknown_collector_lists_the_registered_ones():
     with pytest.raises(ValueError, match="Unknown collectors \\['Nope'\\].*TimingCollector"):
         Settings(collectors=("Nope",))
@@ -76,10 +81,47 @@ def test_active_defaults_without_configuring_logging(dict_configs):
     assert (Settings.active().collectors, dict_configs) == (DEFAULT_COLLECTORS, [])
 
 
-def test_plugin_manager_is_built_once_per_settings():
-    settings = Settings()
+def test_collectors_run_in_the_listed_order(events):
+    # both write on finish, so the event's key order shows which ran first
+    Settings(collectors=("TimestampCollector", "OutcomeCollector"), logging=None).apply()
+    job()
+    Settings(collectors=("OutcomeCollector", "TimestampCollector"), logging=None).apply()
+    job()
 
-    assert settings.plugin_manager is settings.plugin_manager
+    assert [list(event) for event in events] == [
+        ["started_at", "step", "finished_at", "outcome"], ["started_at", "step", "outcome", "finished_at"]
+    ]
+
+
+def test_nested_events_time_each_call_on_its_own(events):
+    Settings(collectors=("TimingCollector",), logging=None).apply()
+
+    @log_event
+    def inner():
+        ...
+
+    @log_event
+    def outer():
+        inner()
+
+    outer()
+
+    [event] = events
+    assert {"duration_ms"} <= event.keys() and {"duration_ms"} <= event["inner"].keys()
+    assert event["inner"]["duration_ms"] <= event["duration_ms"]
+
+
+def test_failing_collector_lands_in_the_event(events):
+    Settings(collectors=("ResultCollector",), logging=None).apply()
+
+    @log_event
+    def broken_result():
+        return BrokenResult()
+
+    broken_result()
+
+    [event] = events
+    assert event["trigger_errors"][0]["name"] == "ResultCollector.on_finish"
 
 
 def test_only_listed_collectors_run(events):
@@ -95,3 +137,4 @@ def test_default_collectors_run(events):
 
     [event] = events
     assert {"event_id", "duration_ms", "started_at", "finished_at", "outcome"} <= event.keys()
+
