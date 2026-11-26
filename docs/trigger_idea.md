@@ -145,14 +145,21 @@ The previous drafts draw the following basic algorithm for the core components:
 
 ### TriggerRegistery
 - handles creation of new namespaces and triggers
-- accesses the main context and makes sure it exists before returning the namespace
+- keeps the registry in a plain module-level dict, not a context, so triggers are known in every thread
 - starts triggers based on the namespaces
+- `new_namespace(name, order=..., trigger_names=..., record_checks=...)`, options set once at creation:
+  - `order`: the trigger class names that run, in that order (a factory's triggers by their class name), or a
+    callable returning them, read on each start (e.g. from the active Settings). Each order is checked against the
+    namespace's classes and resolved the first time it is used; `try_first` / `try_last` still hold inside it
+  - `trigger_names`: the trigger names the namespace accepts, so a typo fails at registration
+  - `record_checks`: whether the starts are written to the result's `checks`
 
 ### BaseTrigger
 - identified by its class name, which has to be unique
 - checks and defines args similar to the checks
-- What condition and the trigger receive as arguments is defined in the class itself with class parameters, which will be
-verified just like it happens in the Check calls
+- What condition and the trigger receive as arguments is defined with `@require_args("name", ...)`: on the trigger
+(static or the method of a factory's class), else on its class as the default. A condition takes its own
+`@require_args`, else the ones of the trigger it guards. The names are checked against the signature when decorated
 
 ### @register_trigger 
 - register_trigger is just a sample name, as it can different for each trigger registery
@@ -173,7 +180,8 @@ verified just like it happens in the Check calls
 trigger/classes bigger without use case and thus only require an warning)
 
 ### @activate_trigger
-- creates another context for the current factory classes output class
+- creates a fresh context of factory instances for each run and restores the outer one after it, so a nested
+  activation (even of the same namespace) keeps its own instances; the other active namespaces stay active
 - wraps the whole function in an try/expect and raise, similar to the log_event
 - Starting a trigger:
   - if not already happend: resolves the order, future uses depend on the now resolved order
@@ -184,7 +192,7 @@ trigger/classes bigger without use case and thus only require an warning)
 - delete the current context
 - Takes arguments like "on_exception" which will run a Trigger by its name, or "exception_raise" that will decide if the
 exception actually raises
-- from same namespaces: not intended behaviour and is ignored/warning
+- from same namespaces: each activation fires its own triggers, `on_exception` included
 - unknown trigger_name: error (Custom Error)
 
 ### Difference to pluggy based system
