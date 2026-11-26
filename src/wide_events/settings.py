@@ -141,6 +141,8 @@ class Settings:
         for field_name, namespace in (("collectors", log_event_trigger),
                                       ("func_call_collectors", func_call_trigger),
                                       ("result_collectors", result_trigger)):
+            # TODO: a collector defined after the namespace's first event is ignored (TriggerWarning), and this
+            #  then reports it as unknown with "import it before building the settings", which is the wrong cause
             registered = namespace.triggers.trigger_classes()
             unknown = [name for name in getattr(self, field_name) if name not in registered]
             if unknown:

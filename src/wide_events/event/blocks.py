@@ -26,7 +26,8 @@ class EventBlock:
     append_list:ClassVar[bool] = False
 
     abstract: ClassVar[bool] = True
-    _context_event: ClassVar[type[ContextDict]] # TODO: Add a class Check!
+    # TODO: Add a class Check! A block outside LogEvent must set this private name, so the guide subclasses LogEvent
+    _context_event: ClassVar[type[ContextDict]]
 
     def __post_init__(self):
         if self.kwargs:
@@ -117,6 +118,8 @@ class EventBlock:
         return ctx
 
 
+# TODO: unusable inside log_event: `record_event` never opens `ContextBlock`, so `_attach` raises
+#  ContextNotInitError. The event-blocks guide warns about it
 @dataclass
 class StatefulEventBlock(EventBlock, abstract=True):
     """An EventBlock that attaches itself to the current event, so later code can reach it with `current()` and

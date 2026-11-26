@@ -1,5 +1,7 @@
 from .blocks import EventBlock
 
+# TODO: ExceptionEvent and HookErrorEvent set no `_context_event`, so `save_error` / `save_hook_error` raise
+#  AttributeError. Left out of the event-blocks guide until fixed
 class ExceptionEvent(EventBlock):
     """Writes an error at the top level of the `LogContext` event, as `error: {type, message, stack}`."""
 

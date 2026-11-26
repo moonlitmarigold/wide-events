@@ -15,6 +15,7 @@ from .triggers import TriggerNamespace, TriggerRegister, activate_trigger
 from .debug import debug
 
 
+# TODO (docstrings): `mkdocs build --strict` fails on griffe warnings for the Args of `handle` without annotations
 @dataclass(frozen=True)
 class BaseHandler:
     """What `record_event` does with a call's dropped context; the base does nothing and returns None."""
