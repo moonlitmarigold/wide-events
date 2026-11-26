@@ -2,15 +2,16 @@ import inspect
 from abc import ABC, abstractmethod
 from typing import Callable, ClassVar, Iterator
 
-from .registry import TriggerEntry, TriggerMark, TriggerNamespace
+from .registry import TriggerEntry, TriggerMark, TriggerNamespace, require_args
 
 _STATIC = (staticmethod, classmethod)
 
 
+# The keyword arguments of start_trigger a trigger receives come from @require_args: on the trigger itself, else on
+# its class, else none. A condition gets its own @require_args, else the ones of the trigger it guards. A missing
+# argument fails the trigger.
 class BaseTrigger:
 
-    # the keyword arguments of start_trigger that the condition and the trigger receive; a missing one fails the trigger
-    args: ClassVar[tuple[str, ...]] = ()
     # the fallback condition for every trigger of the class without its own `condition_{trigger_name}`
     condition: ClassVar[Callable | None] = None
     abstract: ClassVar[bool] = True
@@ -58,11 +59,13 @@ class BaseTrigger:
         return None
 
 
+@require_args("exception")
 class ExceptionTrigger(BaseTrigger, abstract=True):
 
-    args = ("exception",)
     exception: ClassVar[type[BaseException]] = Exception
 
+    # its own args, so a subclass trigger that requires more still gets a working condition
+    @require_args("exception")
     @classmethod
     def condition(cls, exception:BaseException) -> bool:
         return isinstance(exception, cls.exception)

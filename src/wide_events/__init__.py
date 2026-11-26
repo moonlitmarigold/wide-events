@@ -7,14 +7,14 @@ from .checks import Checks, InlineCheck
 from .results import MultiCheckResult, SingleCheckResult, Status
 from .settings import DEFAULT_COLLECTORS, DEFAULT_LOGGING, LoggerNames, Settings
 from .recorder import log_event
-from .triggers import BaseTrigger, ExceptionTrigger, TriggerFactory, TriggerRegister, activate_trigger
+from .triggers import BaseTrigger, ExceptionTrigger, TriggerFactory, TriggerRegister, activate_trigger, require_args
 
 __all__ = [
     "BaseTrigger", "BlockAlreadyAttached", "Checks", "ContextBlock", "ContextList", "DEFAULT_COLLECTORS",
     "DEFAULT_LOGGING", "EventBlock", "ExceptionEvent", "ExceptionTrigger", "HookErrorEvent", "InlineCheck",
     "LogContext", "LogEvent", "LoggerNames", "MultiCheckResult", "SingleCheckResult", "Settings",
     "StatefulEventBlock", "Status", "TimerEventBlock", "TriggerFactory", "TriggerRegister", "activate_trigger",
-    "log_event",
+    "log_event", "require_args",
 ]
 
 # a library stays silent until the app configures logging, e.g. with Settings().apply()

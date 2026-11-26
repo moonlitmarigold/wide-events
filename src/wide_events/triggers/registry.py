@@ -1,3 +1,4 @@
+import inspect
 import logging
 import warnings
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from .errors import DuplicateTriggerClass, TriggerNotActive, TriggerWarning, Unk
 logger = logging.getLogger(__name__)
 
 MARKS_ATTR = "__trigger_marks__"
+ARGS_ATTR = "__trigger_args__"
 
 # {namespace name: NamespaceTriggers}; filled at import time, when the trigger classes are defined
 TriggerContext = ContextDict.new("trigger_context")
@@ -55,6 +57,41 @@ class TriggerMark:
 
 
 @dataclass(frozen=True)
+class RequiredArgs:
+
+    names: tuple[str, ...]
+
+    def __post_init__(self):
+        invalid = [name for name in self.names if not (isinstance(name, str) and name.isidentifier())]
+        if invalid:
+            raise TypeError(f"require_args takes argument names as str identifiers (got {invalid}).")
+        if len(set(self.names)) != len(self.names):
+            raise ValueError(f"require_args got a name twice: {self.names}.")
+
+    def __call__(self, target):
+        # on a class: the default of its triggers, inherited by subclasses
+        if isinstance(target, type):
+            setattr(target, ARGS_ATTR, self.names)
+            return target
+        # on the plain function, so it is found under @staticmethod / @classmethod in either decorator order
+        func = getattr(target, "__func__", target)
+        try:
+            inspect.signature(func).bind_partial(**dict.fromkeys(self.names))
+        except TypeError as exc:
+            raise TypeError(f"{func.__qualname__} cannot take the required args {self.names}: {exc}") from None
+        func.__dict__[ARGS_ATTR] = self.names
+        return target
+
+    @staticmethod
+    def of(attr) -> tuple[str, ...] | None:
+        return getattr(getattr(attr, "__func__", attr), ARGS_ATTR, None)
+
+
+def require_args(*names:str) -> RequiredArgs:
+    return RequiredArgs(names)
+
+
+@dataclass(frozen=True)
 class TriggerEntry:
 
     trigger_cls: type
@@ -85,18 +122,32 @@ class TriggerEntry:
             instances[self.factory.__name__] = created
         return instances[self.factory.__name__]
 
+    # read per run, not at registration: a class decorator is applied after __init_subclass__ registered the trigger
+    def required_args(self) -> tuple[str, ...]:
+        own = RequiredArgs.of(getattr(self.trigger_cls, self.func_name))
+        if own is not None:
+            return own
+        return RequiredArgs.of(self.trigger_cls) or ()
+
+    def condition_args(self, trigger_args:tuple[str, ...]) -> tuple[str, ...]:
+        if self.condition_name is None:
+            return ()
+        own = RequiredArgs.of(getattr(self.trigger_cls, self.condition_name))
+        return trigger_args if own is None else own
+
     def run(self, kwargs:dict[str, Any], instances:dict[str, Any]) -> SingleCheckResult:
-        args = self.trigger_cls.args
-        missing = [arg for arg in args if arg not in kwargs]
+        args = self.required_args()
+        condition_args = self.condition_args(args)
+        missing = [arg for arg in dict.fromkeys((*args, *condition_args)) if arg not in kwargs]
         if missing:
             logger.warning("Trigger %s: arguments %s are not in kwargs %s", self.name, missing, list(kwargs))
             return SingleCheckResult.failed(self.name)
-        call_kwargs = {arg: kwargs[arg] for arg in args}
         try:
             target = self.target(instances)
-            if self.condition_name and not getattr(target, self.condition_name)(**call_kwargs):
+            if self.condition_name and not getattr(target, self.condition_name)(
+                    **{arg: kwargs[arg] for arg in condition_args}):
                 return SingleCheckResult.failed(self.name)
-            getattr(target, self.func_name)(**call_kwargs)
+            getattr(target, self.func_name)(**{arg: kwargs[arg] for arg in args})
         except Exception as exc:
             result = SingleCheckResult.from_exception(self.name, exc)
             if LogContext.is_init():
@@ -109,6 +160,7 @@ class TriggerEntry:
         return {
             "condition": f"{class_name}.{self.condition_name}" if self.condition_name else None,
             "func": self.name,
+            "args": list(self.required_args()),
             "class": class_name,
             "factory": self.factory.__name__ if self.factory else None,
             "position": self.position.name,

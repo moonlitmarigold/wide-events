@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from wide_events import BaseTrigger, ExceptionTrigger, TriggerFactory, TriggerRegister, activate_trigger
+from wide_events import (BaseTrigger, ExceptionTrigger, TriggerFactory, TriggerRegister, activate_trigger,
+                         require_args)
 from wide_events.event import LogContext
 from wide_events.recorder import ResultRecorder, record_result
 from wide_events.results import Status
@@ -32,8 +33,8 @@ def test_show_run(tmp_path):
     workdir.mkdir()
 
     # registered last-first-middle on purpose: the resolved order is Version, Greet, Audit
+    @require_args("event")
     class AuditTrigger(BaseTrigger):
-        args = ("event",)
 
         @ns(try_last=True)
         @staticmethod
@@ -44,16 +45,16 @@ def test_show_run(tmp_path):
         def condition_on_start(event):
             return "version" in event
 
+    @require_args("event")
     class GreetTrigger(BaseTrigger):
-        args = ("event",)
 
         @ns
         @staticmethod
         def on_start(event):
             event["greeting"] = f"hello from {event['version']}"
 
+    @require_args("event")
     class VersionTrigger(BaseTrigger):
-        args = ("event",)
 
         @ns(try_first=True)
         @classmethod
@@ -120,8 +121,8 @@ def test_show_run(tmp_path):
 def test_false_condition_fails_the_trigger(ns):
     calls = []
 
+    @require_args("open")
     class Gate(BaseTrigger):
-        args = ("open",)
 
         @ns
         @staticmethod
@@ -144,8 +145,8 @@ def test_false_condition_fails_the_trigger(ns):
 def test_missing_argument_fails_without_calling_the_trigger(ns):
     calls = []
 
+    @require_args("path")
     class NeedsPath(BaseTrigger):
-        args = ("path",)
 
         @ns
         @staticmethod
@@ -341,3 +342,129 @@ def test_static_trigger_must_be_a_staticmethod_or_classmethod(ns):
 def test_try_first_and_try_last_together_raise(ns):
     with pytest.raises(ValueError, match="not both"):
         ns(try_first=True, try_last=True)
+
+
+def test_each_trigger_of_a_class_requires_its_own_args(ns):
+    seen = []
+
+    @require_args("name")
+    class Phases(BaseTrigger):
+
+        # the class default
+        @ns
+        @staticmethod
+        def on_create(name):
+            seen.append(("create", name))
+
+        # its own, in both decorator orders
+        @require_args("name", "result")
+        @ns
+        @staticmethod
+        def on_finish(name, result):
+            seen.append(("finish", name, result))
+
+        @ns
+        @require_args("exception")
+        @classmethod
+        def on_exception(cls, exception):
+            seen.append(("exception", type(exception)))
+
+    with activate_trigger(ns):
+        results = [
+            TriggerRegister.start_trigger(ns, "on_create", name="job"),
+            TriggerRegister.start_trigger(ns, "on_finish", name="job", result=3),
+            TriggerRegister.start_trigger(ns, "on_exception", exception=SampleError()),
+        ]
+
+    assert [status for result in results for _, status in statuses(result)] == [Status.success] * 3
+    assert seen == [("create", "job"), ("finish", "job", 3), ("exception", SampleError)]
+    assert [entry.dump()["args"] for slot in ns.triggers.slots.values() for entry in slot.triggers] == [
+        ["name"], ["name", "result"], ["exception"]
+    ]
+
+
+def test_factory_triggers_require_their_own_args(ns):
+    class Timer(BaseTrigger):
+
+        def __init__(self):
+            self.started = None
+
+        @require_args("now")
+        def on_create(self, now):
+            self.started = now
+
+        @require_args("now", "label")
+        def on_finish(self, now, label):
+            durations.append((label, now - self.started))
+
+    class TimerFactory(TriggerFactory):
+        sub_triggers = ("on_create", "on_finish")
+        resulting_class = Timer
+        register = ns
+
+        def create(self):
+            return Timer()
+
+    durations = []
+    with activate_trigger(ns):
+        TriggerRegister.start_trigger(ns, "on_create", now=10)
+        TriggerRegister.start_trigger(ns, "on_finish", now=12, label="job")
+
+    assert durations == [("job", 2)]
+
+
+def test_class_condition_keeps_its_args_when_a_trigger_requires_more(ns):
+    seen = []
+
+    class Alert(ExceptionTrigger):
+        exception = SampleError
+
+        @require_args("exception", "name")
+        @ns
+        @staticmethod
+        def on_error(exception, name):
+            seen.append(name)
+
+    with activate_trigger(ns):
+        matched = TriggerRegister.start_trigger(ns, "on_error", exception=SampleError(), name="job")
+        skipped = TriggerRegister.start_trigger(ns, "on_error", exception=KeyError(), name="job")
+
+    assert (statuses(matched), statuses(skipped), seen) == (
+        [("Alert.on_error", Status.success)], [("Alert.on_error", Status.failed)], ["job"]
+    )
+
+
+def test_condition_without_own_args_gets_the_triggers_args(ns):
+    class Gate(BaseTrigger):
+
+        @require_args("open", "label")
+        @ns
+        @staticmethod
+        def on_tick(open, label):
+            ...
+
+        @staticmethod
+        def condition_on_tick(open, label):
+            return open and label == "go"
+
+    with activate_trigger(ns):
+        result = TriggerRegister.start_trigger(ns, "on_tick", open=True, label="go")
+
+    assert statuses(result) == [("Gate.on_tick", Status.success)]
+
+
+def test_require_args_that_the_function_cannot_take_raise():
+    with pytest.raises(TypeError, match=r"on_tick cannot take the required args \('path',\)"):
+        class Wrong(BaseTrigger, abstract=True):
+            @require_args("path")
+            @staticmethod
+            def on_tick(file):
+                ...
+
+
+@pytest.mark.parametrize("names, error", [(("event", 3), TypeError), (("no-dash",), TypeError),
+                                          (("event", "event"), ValueError)])
+def test_require_args_rejects_invalid_names(names, error):
+    with pytest.raises(error):
+        require_args(*names)
+
