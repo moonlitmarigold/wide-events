@@ -42,21 +42,16 @@ DEFAULT_LOGGING = {
         },
     },
     "handlers": {
+        # rows (`▲ infra.ssh   host key changed`) on Terminal.console, into the running report section if any
         "console": {
-            "class": "rich.logging.RichHandler",
+            "class": "wide_events.ui.rows.RowHandler",
             # the progress display shows normal flow; the console only gets problems
             "level": "WARNING",
-            # shared with the progress display, otherwise log lines overwrite the live progress bar
-            "console": "ext://wide_events.terminal.Terminal.console",
-            "rich_tracebacks": True,
         },
-        # only used when `Settings(debug=True)` routes the debug logger here
+        # only used when `Settings(debug=True)` routes the debug logger here: gray `·` rows
         "debug":{
-            "class": "rich.logging.RichHandler",
+            "class": "wide_events.ui.rows.RowHandler",
             "level": "DEBUG",
-            # shared with the progress display, otherwise log lines overwrite the live progress bar
-            "console": "ext://wide_events.terminal.Terminal.console",
-            "rich_tracebacks": True,
         },
         # only used when `Settings(debug_events=True)` adds it to the event logger
         "debug_json": {
