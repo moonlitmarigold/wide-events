@@ -6,13 +6,14 @@ from typing import ClassVar
 import questionary
 from prompt_toolkit.output import create_output
 
+from .live import LiveArea
 from .progress import ProgressDisplay
 from ..terminal import Terminal
 
 
 class Menu:
     """An arrow-key choice between `options`, asked on a blank screen like most CLI tools do; the terminal comes
-    back as it was once a pick is made. One menu asks at a time, and the live progress display is paused meanwhile."""
+    back as it was once a pick is made. One menu asks at a time, and the live progress display and live area are paused meanwhile."""
 
     lock: ClassVar[threading.Lock] = threading.Lock()
 
@@ -31,7 +32,7 @@ class Menu:
         if not sys.stdin.isatty():
             raise RuntimeError(f"menu {self.question!r} needs an interactive terminal, stdin isn't one")
         # screen(): the terminal's alternate screen, a no-op when the console isn't a terminal
-        with self.lock, ProgressDisplay.paused(), Terminal.console.screen():
+        with self.lock, ProgressDisplay.paused(), LiveArea.paused(), Terminal.console.screen():
             # drawn on the Terminal console's stream (stderr), so stdout stays free for results
             question = questionary.select(
                 self.question, choices=self.options, output=create_output(stdout=Terminal.console.file),
