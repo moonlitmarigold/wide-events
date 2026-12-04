@@ -12,10 +12,12 @@ dependencies = []
 
 [project.optional-dependencies]
 log = [
+    "phx-class-registry>=6.0.0",
     "python-json-logger>=4.2.0",
     "rich>=15.0.0",
 ]
 ui = [
+    "phx-class-registry>=6.0.0",
     "questionary>=2.1.1",
     "rich>=15.0.0",
 ]

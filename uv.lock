@@ -541,6 +541,15 @@ wheels = [
 ]
 
 [[package]]
+name = "phx-class-registry"
+version = "6.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/17/bf/3e6172307841ade6403000e11a58f9deca1480f04c45be2134177173de69/phx_class_registry-6.0.0.tar.gz", hash = "sha256:7253cc4598bb84dbd83bb83e75b6cb121bfdfba8aaa899f9d975ebefeedd35c2", size = 323118, upload-time = "2026-11-07T19:59:45.119Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3d/e5/6da6d558f27752eb1672e79ce3a9675220b098221dc15086e8a2e9d51c6f/phx_class_registry-6.0.0-py3-none-any.whl", hash = "sha256:9aaac6c595d3c920a7a8ef866c0c8e912ae53bd9bfbf2cc41c2d6ef015898d95", size = 17091, upload-time = "2026-11-07T19:59:43.109Z" },
+]
+
+[[package]]
 name = "platformdirs"
 version = "4.14.8"
 source = { registry = "https://pypi.org/simple" }
@@ -842,10 +851,12 @@ source = { editable = "." }
 
 [package.optional-dependencies]
 log = [
+    { name = "phx-class-registry" },
     { name = "python-json-logger" },
     { name = "rich" },
 ]
 ui = [
+    { name = "phx-class-registry" },
     { name = "questionary" },
     { name = "rich" },
 ]
@@ -865,6 +876,8 @@ docs = [
 
 [package.metadata]
 requires-dist = [
+    { name = "phx-class-registry", marker = "extra == 'log'", specifier = ">=6.0.0" },
+    { name = "phx-class-registry", marker = "extra == 'ui'", specifier = ">=6.0.0" },
     { name = "python-json-logger", marker = "extra == 'log'", specifier = ">=4.2.0" },
     { name = "questionary", marker = "extra == 'ui'", specifier = ">=2.1.1" },
     { name = "rich", marker = "extra == 'log'", specifier = ">=15.0.0" },
